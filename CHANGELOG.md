@@ -8,9 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## Unreleased
 
+## 0.41.0 - 2026-12-08
+
 ***Changed:***
 
 - Pull the default Linux container developer environment image from `registry.datadoghq.com` instead of Docker Hub, which rate-limits anonymous pulls
+- Add `datadog-checks-dev==40.0.1` to the `legacy-tasks` dependency group
 
 ***Fixed:***
 
