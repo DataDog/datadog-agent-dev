@@ -704,7 +704,7 @@ wheels = [
 
 [[package]]
 name = "datadog-checks-dev"
-version = "36.1.0"
+version = "40.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "coverage" },
@@ -721,7 +721,7 @@ dependencies = [
     { name = "tenacity" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/33/33/0a52d8330a6e6f442ff805216c8ab8061945b74a44fd7d33929cbe04a091/datadog_checks_dev-36.1.0-py2.py3-none-any.whl", hash = "sha256:3ebe1d5c928d2dea587db8cc23b293edb75b6ec398b0a81fe5ce248ffc83f7d1", size = 337646, upload-time = "2026-04-06T19:19:56.762Z" },
+    { url = "https://files.pythonhosted.org/packages/e2/a2/cd820242ac823869c71c720be1245849030ede78c5f0dc882c513bdd2a04/datadog_checks_dev-40.0.1-py2.py3-none-any.whl", hash = "sha256:11822839d15625aff9e330ebda2cdcde66122cff871138f588e126c340d08e85", size = 339638, upload-time = "2026-08-14T10:47:08.768Z" },
 ]
 
 [[package]]
@@ -1026,12 +1026,12 @@ legacy-build = [
     { name = "pyright", specifier = "==1.1.391" },
     { name = "python-gitlab", specifier = "==4.4.0" },
     { name = "reno", specifier = "==3.5.0" },
-    { name = "requests", specifier = "==2.32.3" },
+    { name = "requests", specifier = "==2.34.2" },
     { name = "ruff", specifier = "==0.3.5" },
     { name = "semver", specifier = "==2.10.0" },
     { name = "toml", specifier = "==0.10.2" },
     { name = "types-pyyaml", specifier = "==6.0.12.20240311" },
-    { name = "types-requests", specifier = "==2.32.0.20250328" },
+    { name = "types-requests", specifier = "==2.33.0.20261030" },
     { name = "types-tabulate", specifier = "==0.9.0.20240106" },
     { name = "types-toml", specifier = "==0.10.8.20240310" },
     { name = "vulture", specifier = "==2.6" },
@@ -1063,7 +1063,7 @@ legacy-e2e = [
     { name = "packaging", specifier = "==25.0" },
     { name = "python-gitlab", specifier = "==4.4.0" },
     { name = "reno", specifier = "==3.5.0" },
-    { name = "requests", specifier = "==2.32.3" },
+    { name = "requests", specifier = "==2.34.2" },
     { name = "toml", specifier = "==0.10.2" },
 ]
 legacy-github = [
@@ -1083,7 +1083,7 @@ legacy-notifications = [
     { name = "codeowners", specifier = "==0.6.0" },
     { name = "invoke", specifier = "==2.2.0" },
     { name = "pyyaml", specifier = "==6.0.1" },
-    { name = "requests", specifier = "==2.32.3" },
+    { name = "requests", specifier = "==2.34.2" },
     { name = "slack-sdk", specifier = "~=3.27.1" },
     { name = "tabulate", extras = ["widechars"], specifier = "==0.9.0" },
 ]
@@ -1102,7 +1102,7 @@ legacy-tasks = [
     { name = "codeowners", specifier = "==0.6.0" },
     { name = "colorama", specifier = ">=0.4.6" },
     { name = "datadog-api-client", specifier = "==2.46.0" },
-    { name = "datadog-checks-dev", specifier = "==36.1.0" },
+    { name = "datadog-checks-dev", specifier = "==40.0.1" },
     { name = "debugpy", specifier = "==1.8.2" },
     { name = "dmgbuild", marker = "sys_platform == 'darwin'", specifier = "==1.6.5" },
     { name = "docker", specifier = "==6.1.3" },
@@ -1131,7 +1131,7 @@ legacy-tasks = [
     { name = "python-gitlab", specifier = "==4.4.0" },
     { name = "pyyaml", specifier = "==6.0.1" },
     { name = "reno", specifier = "==3.5.0" },
-    { name = "requests", specifier = "==2.32.3" },
+    { name = "requests", specifier = "==2.34.2" },
     { name = "rich", specifier = "==14.0.0" },
     { name = "ruff", specifier = "==0.3.5" },
     { name = "semver", specifier = "==2.10.0" },
@@ -1143,7 +1143,7 @@ legacy-tasks = [
     { name = "tree-sitter", specifier = "~=0.26.0" },
     { name = "tree-sitter-go", specifier = "~=0.25.0" },
     { name = "types-pyyaml", specifier = "==6.0.12.20240311" },
-    { name = "types-requests", specifier = "==2.32.0.20250328" },
+    { name = "types-requests", specifier = "==2.33.0.20261030" },
     { name = "types-tabulate", specifier = "==0.9.0.20240106" },
     { name = "types-toml", specifier = "==0.10.8.20240310" },
     { name = "vulture", specifier = "==2.6" },
@@ -3102,29 +3102,31 @@ wheels = [
 
 [[package]]
 name = "pytest"
-version = "8.1.1"
+version = "9.0.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "colorama", marker = "sys_platform == 'win32'" },
     { name = "iniconfig" },
     { name = "packaging" },
     { name = "pluggy" },
+    { name = "pygments" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/30/b7/7d44bbc04c531dcc753056920e0988032e5871ac674b5a84cb979de6e7af/pytest-8.1.1.tar.gz", hash = "sha256:ac978141a75948948817d360297b7aae0fcb9d6ff6bc9ec6d514b85d5a65c044", size = 1409703, upload-time = "2024-03-09T11:51:08.012Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7d/0d/549bd94f1a0a402dc8cf64563a117c0f3765662e2e668477624baeec44d5/pytest-9.0.3.tar.gz", hash = "sha256:b86ada508af81d19edeb213c681b1d48246c1a91d304c6c81a427674c17eb91c", size = 1572165, upload-time = "2026-04-07T17:16:18.027Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4d/7e/c79cecfdb6aa85c6c2e3cf63afc56d0f165f24f5c66c03c695c4d9b84756/pytest-8.1.1-py3-none-any.whl", hash = "sha256:2a8386cfc11fa9d2c50ee7b2a57e7d898ef90470a7a34c4b949ff59662bb78b7", size = 337359, upload-time = "2024-03-09T11:51:04.858Z" },
+    { url = "https://files.pythonhosted.org/packages/d4/24/a372aaf5c9b7208e7112038812994107bc65a84cd00e0354a88c2c77a617/pytest-9.0.3-py3-none-any.whl", hash = "sha256:2c5efc453d45394fdd706ade797c0a81091eccd1d6e4bccfcd476e2b8e0ab5d9", size = 375249, upload-time = "2026-04-07T17:16:16.13Z" },
 ]
 
 [[package]]
 name = "pytest-asyncio"
-version = "0.23.8"
+version = "1.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pytest" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/de/b4/0b378b7bf26a8ae161c3890c0b48a91a04106c5713ce81b4b080ea2f4f18/pytest_asyncio-0.23.8.tar.gz", hash = "sha256:759b10b33a6dc61cce40a8bd5205e302978bbbcc00e279a8b61d9a6a3c82e4d3", size = 46920, upload-time = "2024-07-17T17:39:34.617Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/2c/de/80724f9b5b9eca1a654179cae6edc51aaa0a355a9834a736e2a188b91780/pytest_asyncio-1.5.0.tar.gz", hash = "sha256:92c8fa83ca419fd0d4bd6a34df6520dae435841d3733c319343249492adf37f7", size = 146227, upload-time = "2026-11-12T16:35:49.845Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ee/82/62e2d63639ecb0fbe8a7ee59ef0bc69a4669ec50f6d3459f74ad4e4189a2/pytest_asyncio-0.23.8-py3-none-any.whl", hash = "sha256:50265d892689a5faefb84df80819d1ecef566eb3549cf915dfb33569359d1ce2", size = 17663, upload-time = "2024-07-17T17:39:32.478Z" },
+    { url = "https://files.pythonhosted.org/packages/27/2d/e600d8f47597a803641704aba367c7266cd621f86561ec36da9888f160ec/pytest_asyncio-1.5.0-py3-none-any.whl", hash = "sha256:557f255ee03cc84f84a8d5f438bc9c6e0f714bf86970ae743c7ecb5a38d7e07d", size = 17215, upload-time = "2026-11-12T16:35:48.446Z" },
 ]
 
 [[package]]
@@ -3410,7 +3412,7 @@ wheels = [
 
 [[package]]
 name = "requests"
-version = "2.32.3"
+version = "2.34.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -3418,9 +3420,9 @@ dependencies = [
     { name = "idna" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/63/70/2bf7780ad2d390a8d301ad0b550f1581eadbd9a20f896afe06353c2a2913/requests-2.32.3.tar.gz", hash = "sha256:55365417734eb18255590a9ff9eb97e9e1da868d4ccd6402399eaf68af20a760", size = 131218, upload-time = "2024-05-29T15:37:49.536Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ac/c3/e2a2b89f2d3e2179abd6d00ebd70bff6273f37fb3e0cc209f48b39d00cbf/requests-2.34.2.tar.gz", hash = "sha256:f288924cae4e29463698d6d60bc6a4da69c89185ad1e0bcc4104f584e960b9ed", size = 142856, upload-time = "2026-05-14T19:25:27.735Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f9/9b/335f9764261e915ed497fcdeb11df5dfd6f7bf257d4a6a2a686d80da4d54/requests-2.32.3-py3-none-any.whl", hash = "sha256:70761cfe03c773ceb22aa2f671b4757976145175cdfca038c02654d061d6dcc6", size = 64928, upload-time = "2024-05-29T15:37:47.027Z" },
+    { url = "https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl", hash = "sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0", size = 73075, upload-time = "2026-05-14T19:25:26.443Z" },
 ]
 
 [[package]]
@@ -3870,14 +3872,14 @@ wheels = [
 
 [[package]]
 name = "types-requests"
-version = "2.32.0.20250328"
+version = "2.33.0.20261030"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/00/7d/eb174f74e3f5634eaacb38031bbe467dfe2e545bc255e5c90096ec46bc46/types_requests-2.32.0.20250328.tar.gz", hash = "sha256:c9e67228ea103bd811c96984fac36ed2ae8da87a36a633964a21f199d60baf32", size = 22995, upload-time = "2025-03-28T02:55:13.271Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a6/15/63ec82f647272ae3df5124def156344ab8856d29d8c4931947f1f15c003b/types_requests-2.33.0.20261030.tar.gz", hash = "sha256:42d75eb02ed0f8220904c8fc08d3129742e7fce42fd5cf706395c8bb4c0ad990", size = 25538, upload-time = "2026-10-30T07:50:39.413Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cc/15/3700282a9d4ea3b37044264d3e4d1b1f0095a4ebf860a99914fd544e3be3/types_requests-2.32.0.20250328-py3-none-any.whl", hash = "sha256:72ff80f84b15eb3aa7a8e2625fffb6a93f2ad5a0c20215fc1dcfa61117bcb2a2", size = 20663, upload-time = "2025-03-28T02:55:11.946Z" },
+    { url = "https://files.pythonhosted.org/packages/95/35/77ed86be430bd179d34905d62cdb5ba6747c635737092088fcf03c753c61/types_requests-2.33.0.20261030-py3-none-any.whl", hash = "sha256:06cfc2e92399bf46eda78a65cd0e2203d29ebbeede78b4ab0a5922f749ce1492", size = 21450, upload-time = "2026-10-30T07:50:38.247Z" },
 ]
 
 [[package]]
