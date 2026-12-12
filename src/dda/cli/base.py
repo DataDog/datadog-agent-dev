@@ -281,11 +281,11 @@ class DynamicCommand(click.RichCommand):
 
             def callback(ctx: DynamicContext, param: click.Parameter, value: Any) -> None:
                 nonlocal all_callbacks_executed
-                if not all_callbacks_executed:
+                if value and not all_callbacks_executed:
                     # Callbacks for other parameters may influence the help text
                     for other_param in ctx.command.get_params(ctx):
                         if other_param is not param and other_param.callback is not None:
-                            other_param.callback(ctx, other_param, None)
+                            other_param.callback(ctx, other_param, ctx.params.get(other_param.name))
                     all_callbacks_executed = True
 
                 if original_callback is not None:

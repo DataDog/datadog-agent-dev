@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import click
 
 from dda.cli.base import dynamic_command, pass_app
-from dda.cli.env.dev.utils import option_env_type
+from dda.cli.env.dev.utils import option_env_type, show_status_problem
 from dda.utils.editors import AVAILABLE_EDITORS
 
 if TYPE_CHECKING:
@@ -43,6 +43,7 @@ def cmd(app: Application, *, env_type: str, instance: str, repo: str | None, edi
     status = env.status()
     expected_state = EnvironmentState.STARTED
     if status.state != expected_state:
+        show_status_problem(app, status)
         app.abort(f"Developer environment `{env_type}` is in state `{status.state}`, must be `{expected_state}`")
 
     editor_type = editor_name or app.config.env.dev.editor

@@ -4,12 +4,13 @@
 from __future__ import annotations
 
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from dda.env.dev.interface import DeveloperEnvironmentInterface
+    from dda.env.dev.types.hyper_v import HyperV
     from dda.env.dev.types.linux_container import LinuxContainer
 
 
@@ -25,12 +26,22 @@ def get_dev_env(env_type: str) -> type[DeveloperEnvironmentInterface]:
     return getter()
 
 
+def __unavailable(env_type: str) -> NoReturn:
+    import click
+
+    message = (
+        f"The `{env_type}` developer environment is not available yet. Choose another with `--type`, or set a "
+        "default with `dda config set env.dev.default-type <type>`."
+    )
+    raise click.UsageError(message)
+
+
 def __get_windows_container() -> type[DeveloperEnvironmentInterface]:
-    raise NotImplementedError
+    __unavailable("windows-container")
 
 
 def __get_windows_cloud() -> type[DeveloperEnvironmentInterface]:
-    raise NotImplementedError
+    __unavailable("windows-cloud")
 
 
 def __get_linux_container() -> type[LinuxContainer]:
@@ -39,11 +50,18 @@ def __get_linux_container() -> type[LinuxContainer]:
     return LinuxContainer
 
 
+def __get_hyper_v() -> type[HyperV]:
+    from dda.env.dev.types.hyper_v import HyperV
+
+    return HyperV
+
+
 if sys.platform == "win32":
     __DEV_ENVS: dict[str, Callable[[], type[DeveloperEnvironmentInterface[Any]]]] = {
         "windows-container": __get_windows_container,
         "windows-cloud": __get_windows_cloud,
         "linux-container": __get_linux_container,
+        "hyper-v": __get_hyper_v,
     }
 elif sys.platform == "darwin":
     __DEV_ENVS: dict[str, Callable[[], type[DeveloperEnvironmentInterface[Any]]]] = {
