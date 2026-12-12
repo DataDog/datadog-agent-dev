@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import click
 
 from dda.cli.base import dynamic_command, pass_app
-from dda.cli.env.dev.utils import option_env_type
+from dda.cli.env.dev.utils import option_env_type, show_status_problem
 
 if TYPE_CHECKING:
     from dda.cli.application import Application
@@ -33,6 +33,7 @@ def cmd(app: Application, *, env_type: str, instance: str) -> None:
     status = env.status()
     transition_states = {EnvironmentState.ERROR, EnvironmentState.STOPPED}
     if status.state not in transition_states:
+        show_status_problem(app, status)
         app.abort(
             f"Cannot remove developer environment `{env_type}` in state `{status.state}`, must be one of: "
             f"{', '.join(sorted(transition_states))}"
