@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -25,12 +25,22 @@ def get_dev_env(env_type: str) -> type[DeveloperEnvironmentInterface]:
     return getter()
 
 
+def __unavailable(env_type: str) -> NoReturn:
+    import click
+
+    message = (
+        f"The `{env_type}` developer environment is not available yet. Choose another with `--type`, or set a "
+        "default with `dda config set env.dev.default-type <type>`."
+    )
+    raise click.UsageError(message)
+
+
 def __get_windows_container() -> type[DeveloperEnvironmentInterface]:
-    raise NotImplementedError
+    __unavailable("windows-container")
 
 
 def __get_windows_cloud() -> type[DeveloperEnvironmentInterface]:
-    raise NotImplementedError
+    __unavailable("windows-cloud")
 
 
 def __get_linux_container() -> type[LinuxContainer]:
