@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 @pass_app
 def cmd(app: Application) -> None:
     """
-    Display the browser proxy status.
+    Display the browser proxy status and the environments registered with it.
     """
     from dda.env.dev.browser_proxy_manager import BrowserProxyManager
 
