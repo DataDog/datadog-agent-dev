@@ -35,9 +35,14 @@ def cmd(app: Application) -> None:
             )
             if env.config_file.is_file():
                 env_status = env.status()
+                unsupported = env.unsupported_options()
                 instance_data[instance_name] = {
                     "State": env_status.state,
-                    "Config": json.loads(env.config_file.read_text()),
+                    "Config": {
+                        option: value
+                        for option, value in json.loads(env.config_file.read_text()).items()
+                        if option not in unsupported
+                    },
                 }
 
         if instance_data:
