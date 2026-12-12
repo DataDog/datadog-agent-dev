@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import click
 
 from dda.cli.base import dynamic_command
-from dda.cli.env.dev.utils import get_env_type, option_env_type
+from dda.cli.env.dev.utils import get_env_type, option_env_type, show_status_problem
 from dda.env.dev import get_dev_env
 
 if TYPE_CHECKING:
@@ -73,6 +73,7 @@ def cmd(ctx: click.Context, *, env_type: str, instance: str) -> None:
     status = env.status()
     transition_states = {EnvironmentState.NONEXISTENT, EnvironmentState.STOPPED}
     if status.state not in transition_states:
+        show_status_problem(app, status)
         app.abort(
             f"Cannot start developer environment `{env_type}` in state `{status.state}`, must be one of: "
             f"{', '.join(sorted(transition_states))}"
