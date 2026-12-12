@@ -268,6 +268,16 @@ class DeveloperEnvironmentInterface(ABC, Generic[ConfigT]):
         """
         return DeveloperEnvironmentConfig
 
+    @classmethod
+    def unsupported_options(cls) -> frozenset[str]:
+        """
+        The names of [configuration][dda.env.dev.interface.DeveloperEnvironmentConfig] fields that this type cannot
+        honor, such as `repos` or `clone` for a type that does not manage code. They are not offered as options of the
+        [`env dev start`](../../../cli/commands.md#dda-env-dev-start) command and setting them in the user
+        configuration for the type is an error.
+        """
+        return frozenset()
+
     @cached_property
     def config_file(self) -> Path:
         """
