@@ -57,6 +57,7 @@ nav:
     - Local commands: how-to/extend/local.md
     - Plugins: how-to/extend/plugin.md
   - Developer environments:
+    - Hyper-V virtual machines: how-to/dev-env/hyper-v.md
     - Browser forwarding: how-to/dev-env/browser-forwarding.md
   - Feature flags:
     - CI: how-to/feature-flags/ci.md
