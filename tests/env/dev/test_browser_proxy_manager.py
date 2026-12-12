@@ -3,6 +3,9 @@
 # SPDX-License-Identifier: MIT
 from __future__ import annotations
 
+import itertools
+import json
+
 import pytest
 
 from dda.env.dev import browser_proxy_manager
@@ -31,11 +34,12 @@ def spawn(mocker):
     return mocker.patch("dda.utils.process.SubprocessRunner.spawn_daemon", return_value=4242)
 
 
-def test_daemon_command_uses_fixed_port_and_log(manager):
+def test_daemon_command_uses_fixed_port_log_and_registry(manager):
     command = manager.daemon_command()
     assert command[1:3] == ["-m", DAEMON_MODULE]
     assert command[3] == str(manager.port)
     assert command[command.index("--log-file") + 1] == str(manager.log_file)
+    assert command[command.index("--registry") + 1] == str(manager.registry_file)
 
 
 def test_port_is_stable(app):
@@ -64,7 +68,7 @@ class TestEnsureStarted:
 
 
 class TestEnsureStartedWithoutWaiting:
-    """Environments only need the daemon to be on its way."""
+    """Environments that do not need tokens only need the daemon to be on its way."""
 
     def test_returns_right_after_spawning(self, manager, not_running, spawn):
         manager.ensure_started(wait=False)
@@ -93,6 +97,47 @@ class TestEnsureStartedWithoutWaiting:
         manager.ensure_started(wait=False)
 
         spawn.assert_called_once()
+
+
+class TestDaemonThatPredatesRegistrations:
+    def _daemons(self, mocker, *commands):
+        mocker.patch.object(BrowserProxyManager, "daemon_commands", return_value=[list(c) for c in commands])
+
+    def test_a_current_daemon_is_kept(self, manager, mocker, running, spawn):  # noqa: ARG002
+        self._daemons(mocker, ["python", "-m", DAEMON_MODULE, "1", "--registry", str(manager.registry_file)])
+
+        manager.ensure_started(tokens=True)
+
+        spawn.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            ["python", "-m", DAEMON_MODULE, "1", "--log-file", "x"],
+            ["python", "-m", DAEMON_MODULE, "1", "--registry", "somewhere-else.json"],
+        ],
+    )
+    def test_a_daemon_that_cannot_see_the_registry_is_replaced(self, manager, mocker, spawn, command):
+        self._daemons(mocker, command)
+        # Answering until it is killed, then answering again once the new one is up
+        answers = itertools.chain([True, False], itertools.repeat(True))
+        mocker.patch.object(browser_proxy_manager, "can_connect", side_effect=answers)
+        killed = mocker.patch.object(BrowserProxyManager, "daemon_pids", return_value=[5])
+        process = mocker.patch("psutil.Process")
+
+        manager.ensure_started(tokens=True)
+
+        killed.assert_called()
+        process.assert_called_once_with(5)
+        process.return_value.kill.assert_called_once()
+        spawn.assert_called_once_with(manager.daemon_command())
+
+    def test_tokens_are_not_needed_for_other_environments(self, manager, mocker, running, spawn):  # noqa: ARG002
+        self._daemons(mocker, ["python", "-m", DAEMON_MODULE, "1"])
+
+        manager.ensure_started()
+
+        spawn.assert_not_called()
 
 
 class TestStart:
@@ -125,23 +170,34 @@ class TestStop:
 
 
 class TestStatus:
-    def test_running(self, manager, running, mocker, capsys):  # noqa: ARG002
+    def test_lists_registered_environments(self, manager, running, mocker, capsys):  # noqa: ARG002
         mocker.patch.object(BrowserProxyManager, "daemon_pids", return_value=[7])
+        manager.registry_file.write_text(
+            json.dumps({"token": {"environment": "hyper-v/default", "user": "admin", "host": "10.0.0.2"}}),
+            encoding="utf-8",
+        )
 
         manager.status()
 
         captured = capsys.readouterr()
         output = captured.out + captured.err
         assert f"running on port {manager.port}" in output
-        assert "Process ID: 7" in output
+        assert "hyper-v/default -> admin@10.0.0.2" in output
+        assert "token" not in output
 
-    def test_not_running(self, manager, not_running, mocker, capsys):  # noqa: ARG002
+    def test_not_running_without_registrations(self, manager, not_running, mocker, capsys):  # noqa: ARG002
         mocker.patch.object(BrowserProxyManager, "daemon_pids", return_value=[])
 
         manager.status()
 
         captured = capsys.readouterr()
-        assert "not running" in captured.out + captured.err
+        output = captured.out + captured.err
+        assert "not running" in output
+        assert "No environments are registered" in output
+
+    def test_corrupt_registry_is_treated_as_empty(self, manager):
+        manager.registry_file.write_text("{not json", encoding="utf-8")
+        assert manager.registrations() == {}
 
 
 def test_daemon_pids_match_by_module_in_command_line(manager, mocker):
@@ -158,3 +214,10 @@ def test_daemon_pids_match_by_module_in_command_line(manager, mocker):
     mocker.patch("psutil.process_iter", return_value=processes)
 
     assert manager.daemon_pids() == [1, 4]
+
+
+@pytest.mark.parametrize("command", ["start", "stop", "status", "log"])
+def test_commands_are_registered(dda, command):
+    result = dda("self", "browser-proxy", command, "--help")
+    result.check_exit_code(0)
+    assert "Usage" in result.output

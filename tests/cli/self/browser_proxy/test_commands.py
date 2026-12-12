@@ -3,6 +3,8 @@
 # SPDX-License-Identifier: MIT
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from dda.env.dev import browser_proxy_manager
@@ -38,14 +40,20 @@ class TestStatus:
 
         result.check_exit_code(0)
         assert "not running" in result.output
+        assert "No environments are registered" in result.output
 
-    def test_running(self, dda, manager, answering, mocker):  # noqa: ARG002
+    def test_running_with_registrations(self, dda, manager, answering, mocker):  # noqa: ARG002
         mocker.patch.object(BrowserProxyManager, "daemon_pids", return_value=[123])
+        manager.registry_file.write_text(
+            json.dumps({"t": {"environment": "hyper-v/default", "user": "Administrator", "host": "10.0.0.2"}}),
+            encoding="utf-8",
+        )
         result = dda("self", "browser-proxy", "status")
 
         result.check_exit_code(0)
         assert f"running on port {manager.port}" in result.output
         assert "Process ID: 123" in result.output
+        assert "hyper-v/default -> Administrator@10.0.0.2" in result.output
 
     def test_a_process_that_does_not_answer(self, dda, silent, mocker):  # noqa: ARG002
         mocker.patch.object(BrowserProxyManager, "daemon_pids", return_value=[5])
@@ -103,10 +111,3 @@ class TestLog:
 
         result.check_exit_code(0)
         assert "line two" in result.output
-
-
-@pytest.mark.parametrize("command", ["start", "stop", "status", "log"])
-def test_commands_are_registered(dda, command):
-    result = dda("self", "browser-proxy", command, "--help")
-    result.check_exit_code(0)
-    assert "Usage" in result.output
