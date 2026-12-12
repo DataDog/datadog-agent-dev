@@ -31,12 +31,12 @@ def updated_config(config_file):
 
 
 @pytest.fixture(autouse=True)
-def mock_spawn_daemon(mocker):
-    # Prevent spawn_daemon from launching real processes during tests. On Windows
+def mock_browser_proxy(mocker):
+    # Prevent the browser proxy daemon from launching real processes during tests. On Windows
     # a real Popen inherits the test CWD (a temp dir), holding a directory handle
     # that blocks pytest cleanup (WinError 32). Mocking here keeps all platforms
     # consistent without skipping browser-proxy logic in production code.
-    mocker.patch("dda.utils.process.SubprocessRunner.spawn_daemon", return_value=0)
+    mocker.patch("dda.env.dev.browser_proxy_manager.BrowserProxyManager.ensure_started")
 
 
 @pytest.fixture(scope="module")
