@@ -34,8 +34,10 @@ To skip `-t hyper-v` on every command, run `dda config set env.dev.default-type 
 
 This step is only needed if the VM's user has already picked a default browser, which `dda` tells you when it happens. Windows protects that choice, so it has to be changed by hand once.
 
-1. In the VM, open **Settings** > **Apps** > **Default apps**.
-1. Set **DDA Browser** as the default for `HTTP` and `HTTPS`.
+1. In the VM, open **Settings** > **Apps** > **Default apps** > **DDA Browser**.
+1. Select **Set default**.
+
+This makes **DDA Browser** the default for both `HTTP` and `HTTPS`.
 
 Tools that read the `BROWSER` environment variable, such as Python's `webbrowser` module and the GitHub CLI, use the helper without this step.
 
@@ -159,7 +161,7 @@ Options given on the command line only take effect when the environment is first
 | Problem | What to do |
 | --- | --- |
 | `Hyper-V denied access` | Run the command in an administrator terminal, or add your user to the `Hyper-V Administrators` group and sign out and back in. |
-| A link opens in the VM instead of on the host | Check that **DDA Browser** is the default for `HTTP` and `HTTPS` in the VM, and that the link's host is not left out by `--forward-host`. |
+| A link opens in the VM instead of on the host | Check that **DDA Browser** is the default browser in the VM, which you set with **Set default** under **Settings** > **Apps** > **Default apps** > **DDA Browser**, and that the link's host is not left out by `--forward-host`. |
 | Nothing opens and nothing is logged | Check that the proxy is running with `dda self browser-proxy status`. `dda self browser-proxy start` starts it. If it is running, your firewall may be blocking the VM. `dda` does not add a firewall rule, so allow inbound TCP on the proxy's port, which `status` shows, for the VM's switch. |
 | You want to see what the proxy received | Run `dda self browser-proxy log`. |
 | `ddtool` prints a code instead of opening a browser | `ddtool` chooses a mode that needs no browser when it runs over SSH. Run it in the VM's desktop session, or add `--mode auth-code`. |

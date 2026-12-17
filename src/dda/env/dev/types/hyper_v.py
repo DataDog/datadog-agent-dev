@@ -976,8 +976,8 @@ class HyperV(DeveloperEnvironmentInterface[HyperVConfig]):
         if foreign:
             details = ", ".join(f"{s} -> {p}" for s, p in sorted(foreign.items()))
             self.app.display_warning(
-                f"The guest user already chose a default browser ({details}). Windows protects that choice, so "
-                "pick `DDA Browser` for HTTP/HTTPS once in Settings > Apps > Default apps inside the VM."
+                f"The guest user already chose a default browser ({details}). Inside the VM, open Settings > Apps > "
+                "Default apps > DDA Browser and select Set default."
             )
 
     @staticmethod

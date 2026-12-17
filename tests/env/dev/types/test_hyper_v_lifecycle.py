@@ -167,7 +167,9 @@ class TestFirstStart:
         host.fake.vms["build"].guest.user_choice = {"http": "MSEdgeHTM"}
         host.env().start()
 
-        assert "already chose a default browser" in capsys.readouterr().err
+        warning = capsys.readouterr().err
+        assert "already chose a default browser (http -> MSEdgeHTM)" in warning
+        assert "Settings > Apps > Default apps > DDA Browser and select Set default." in " ".join(warning.split())
 
     def test_a_missing_vm_is_reported(self, host, capsys):
         with pytest.raises(SystemExit):
