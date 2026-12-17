@@ -43,17 +43,13 @@ Tools that read the `BROWSER` environment variable, such as Python's `webbrowser
 
 ## Check that it works
 
-Open the VM's console with `dda env dev gui -t hyper-v`, or use a remote desktop connection. Then, in the VM's desktop session, open any link:
+In the VM, from its console (`dda env dev gui -t hyper-v`) or from a shell (`dda env dev shell -t hyper-v`), open any link:
 
 ```
 Start-Process https://example.com
 ```
 
 The page opens in your host's browser. If it opens in the VM instead, see [troubleshooting](#troubleshooting).
-
-/// note
-Run this in the desktop session and not over SSH. A command run over SSH is not part of your desktop and does not behave like a link you click.
-///
 
 ## Use the environment
 
