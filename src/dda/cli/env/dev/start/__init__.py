@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import click
 
 from dda.cli.base import dynamic_command
-from dda.cli.env.dev.utils import get_env_type, option_env_type
+from dda.cli.env.dev.utils import get_env_type, option_env_type, show_status_problem
 from dda.env.dev import get_dev_env
 
 if TYPE_CHECKING:
@@ -21,7 +21,10 @@ def resolve_environment(ctx: DynamicContext, param: click.Option, value: str) ->
 
     env_type = get_env_type(ctx, param, value)
     env_class = get_dev_env(env_type)
-    ctx.dynamic_params.extend(generate_options(env_class.config_class()))
+    unsupported = env_class.unsupported_options()
+    ctx.dynamic_params.extend(
+        option for option in generate_options(env_class.config_class()) if option.name not in unsupported
+    )
     return env_type
 
 
@@ -48,14 +51,21 @@ def cmd(ctx: click.Context, *, env_type: str, instance: str) -> None:
         for param, value in dynamic_context.params.items()
         if dynamic_context.get_parameter_source(param).name != "DEFAULT"
     }
+    env_class = get_dev_env(env_type)
     user_config = dict(app.config.envs.get(env_type, {}))
+    rejected = sorted({key.replace("-", "_") for key in user_config} & env_class.unsupported_options())
+    if rejected:
+        app.abort(
+            f"The `{env_type}` developer environment does not support these options, remove them from "
+            f"`[envs.{env_type}]` in your configuration: {', '.join(rejected)}"
+        )
+
     user_config.update(dynamic_options)
     if "clone" not in user_config and app.config.env.dev.clone_repos:
         user_config["clone"] = True
     if "shell" not in user_config and app.config.env.dev.universal_shell:
         user_config["shell"] = "nu"
 
-    env_class = get_dev_env(env_type)
     config = msgspec.convert(user_config, env_class.config_class())
     env = env_class(
         app=app,
@@ -73,6 +83,7 @@ def cmd(ctx: click.Context, *, env_type: str, instance: str) -> None:
     status = env.status()
     transition_states = {EnvironmentState.NONEXISTENT, EnvironmentState.STOPPED}
     if status.state not in transition_states:
+        show_status_problem(app, status)
         app.abort(
             f"Cannot start developer environment `{env_type}` in state `{status.state}`, must be one of: "
             f"{', '.join(sorted(transition_states))}"

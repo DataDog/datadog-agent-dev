@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import click
 
 from dda.cli.base import dynamic_command, pass_app
-from dda.cli.env.dev.utils import option_env_type
+from dda.cli.env.dev.utils import option_env_type, show_status_problem
 from dda.utils.fs import Path
 
 if TYPE_CHECKING:
@@ -53,6 +53,7 @@ def cmd(
     status = env.status()
 
     if status.state != EnvironmentState.STARTED:
+        show_status_problem(app, status)
         app.abort(
             f"Developer environment `{env_type}` is in state `{status.state}`, must be {EnvironmentState.STARTED}."
         )
