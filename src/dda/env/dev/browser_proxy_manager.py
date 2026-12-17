@@ -87,7 +87,9 @@ class BrowserProxyManager:
         self.__app.display_success(f"The browser proxy is running on port {self.port}")
 
     def stop(self) -> None:
-        if not self.__kill_daemons():
+        stopped = self.__kill_daemons()
+        self.__close_tunnels()
+        if not stopped:
             self.__app.display_warning("The browser proxy is not running")
             return
 
@@ -159,6 +161,17 @@ class BrowserProxyManager:
 
         self.__remove_pid_file()
         return bool(pids)
+
+    def __close_tunnels(self) -> None:
+        """
+        Close the SSH tunnels that the daemon opened for OAuth callbacks. They are separate processes that are closed
+        by a timer inside the daemon, so stopping the daemon would otherwise leave them holding their ports.
+        """
+        from dda.env.dev.browser_proxy import _kill_orphaned_tunnels
+
+        # Looking at every process is slow on Windows
+        self.__app.display_waiting("Closing the callback tunnels")
+        _kill_orphaned_tunnels()
 
     def __pid_file_process_alive(self) -> bool:
         """Whether the daemon this class started last is still around, perhaps still starting up."""

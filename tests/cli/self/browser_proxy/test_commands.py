@@ -55,6 +55,11 @@ class TestStatus:
 
 
 class TestStartAndStop:
+    @pytest.fixture(autouse=True)
+    def sweep(self, mocker):
+        # Never look for, and kill, real tunnels
+        return mocker.patch("dda.env.dev.browser_proxy._kill_orphaned_tunnels")
+
     def test_start_spawns_the_daemon_and_waits(self, dda, manager, mocker, spawn):
         mocker.patch.object(browser_proxy_manager, "can_connect", side_effect=[False, False, True])
         result = dda("self", "browser-proxy", "start")

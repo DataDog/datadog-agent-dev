@@ -104,6 +104,11 @@ class TestStart:
 
 
 class TestStop:
+    @pytest.fixture(autouse=True)
+    def sweep(self, mocker):
+        # Never look for, and kill, real tunnels
+        return mocker.patch("dda.env.dev.browser_proxy._kill_orphaned_tunnels")
+
     def test_kills_every_daemon_and_removes_pid_file(self, manager, mocker):
         manager.pid_file.write_text("1", encoding="utf-8")
         mocker.patch.object(BrowserProxyManager, "daemon_pids", return_value=[10, 11])
@@ -122,6 +127,25 @@ class TestStop:
         manager.stop()
 
         process.assert_not_called()
+
+    def test_closes_the_tunnels_after_the_daemon(self, manager, mocker, sweep):
+        calls = []
+        mocker.patch.object(BrowserProxyManager, "daemon_pids", return_value=[10])
+        process = mocker.patch("psutil.Process")
+        process.return_value.kill.side_effect = lambda: calls.append("daemon")
+        sweep.side_effect = lambda: calls.append("tunnels")
+
+        manager.stop()
+
+        # They are separate processes, so they outlive the daemon unless they are closed too
+        assert calls == ["daemon", "tunnels"]
+
+    def test_closes_leftover_tunnels_even_when_the_daemon_is_gone(self, manager, mocker, sweep):
+        mocker.patch.object(BrowserProxyManager, "daemon_pids", return_value=[])
+
+        manager.stop()
+
+        sweep.assert_called_once_with()
 
 
 class TestStatus:
