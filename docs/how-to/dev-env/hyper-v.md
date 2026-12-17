@@ -104,10 +104,6 @@ Starting an environment changes the VM. Removing the environment undoes only the
 
 Because the helper stays behind, a link opened in the VM after the environment is removed is not forwarded and does nothing.
 
-/// tip
-Before you start an environment for a VM that matters, take a Hyper-V checkpoint of it. Reverting to the checkpoint removes every change above.
-///
-
 ## Forward only some links
 
 By default every link is forwarded. To forward only sign-in pages, list their hosts when you start the environment.
