@@ -442,12 +442,14 @@ if (-not $adapter) {
     $adapter = Add-VMNetworkAdapter -VM $vm -SwitchName $env:DDA_SWITCH -Name $env:DDA_ADAPTER -PassThru
     $added = $true
 }
-# A dynamic MAC address is assigned once the adapter is attached to a running VM
-for ($i = 0; $i -lt 40 -and ($adapter.MacAddress -match '^0+$' -or -not $adapter.MacAddress); $i++) {
+# A dynamic MAC address is assigned once the adapter is attached to a running VM, so it is empty for a VM that is off
+for ($i = 0; $i -lt 40 -and $vm.State -ne 'Off' -and ($adapter.MacAddress -match '^0+$' -or -not $adapter.MacAddress); $i++) {
     Start-Sleep -Milliseconds 500
     $adapter = Get-VMNetworkAdapter -VM $vm | Where-Object { $_.SwitchName -eq $env:DDA_SWITCH } | Select-Object -First 1
 }
-ConvertTo-Json -Compress -InputObject @{ mac = [string]$adapter.MacAddress; added = $added }
+$mac = [string]$adapter.MacAddress
+if ($mac -match '^0+$') { $mac = '' }
+ConvertTo-Json -Compress -InputObject @{ mac = $mac; added = $added }
 """,
         env={"DDA_VM": vm, "DDA_SWITCH": switch, "DDA_ADAPTER": ADAPTER_NAME},
     )

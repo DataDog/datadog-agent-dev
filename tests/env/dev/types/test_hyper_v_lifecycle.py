@@ -155,6 +155,29 @@ class TestFirstStart:
         assert "power-on build" in host.fake.operations
         assert host.state(env).vm == "build"
 
+    def test_the_adapter_is_attached_before_the_vm_is_turned_on(self, host):
+        host.fake.vms["build"].state = "Off"
+        env = host.env()
+        env.start()
+
+        operations = host.fake.operations
+        assert operations.index("add-adapter build dda") < operations.index("power-on build")
+        state = host.state(env)
+        assert state.nic_added is True
+        # The address Hyper-V assigned when the VM started is what the guest was configured for
+        (preparation,) = host.fake.guest_preparations
+        assert preparation["args"]["network"]["mac"] == host.fake.vms["build"].adapters[-1]["mac"] != ""
+
+    def test_a_generation_1_vm_that_is_off_gets_its_adapter(self, host):
+        vm = host.fake.vms["build"]
+        vm.generation = 1
+        vm.state = "Off"
+        env = host.env()
+        env.start()
+
+        assert host.state(env).nic_added is True
+        assert [a["switch"] for a in vm.adapters] == [DEFAULT_SWITCH, "dda"]
+
     def test_a_vm_is_chosen_from_a_list_when_none_is_named(self, host, capsys):
         env = host.env(vm=None)
         env.start()
@@ -176,6 +199,64 @@ class TestFirstStart:
             host.env(vm="nope").start()
 
         assert "not found: nope" in capsys.readouterr().err
+
+
+class TestFailedFirstStart:
+    """Nothing is recorded when preparing the guest fails, so what was added for it has to be undone."""
+
+    def test_a_wrong_password_leaves_no_adapter_or_switch_behind(self, host):
+        host.fake.vms["build"].guest.password = "something else"
+        with pytest.raises(SystemExit):
+            host.env().start()
+
+        assert [a["switch"] for a in host.fake.vms["build"].adapters] == [DEFAULT_SWITCH]
+        assert "dda" not in host.fake.switches
+
+    def test_a_retry_after_a_wrong_password_still_owns_what_it_added(self, host):
+        guest = host.fake.vms["build"].guest
+        guest.password = "something else"
+        env = host.env()
+        with pytest.raises(SystemExit):
+            env.start()
+
+        guest.password = host.password
+        env.start()
+        assert host.state(env).nic_added is True
+
+        env.remove()
+        assert [a["switch"] for a in host.fake.vms["build"].adapters] == [DEFAULT_SWITCH]
+        assert "dda" not in host.fake.switches
+
+    def test_interrupting_the_password_prompt_undoes_it_too(self, host, mocker):
+        mocker.patch("click.prompt", side_effect=KeyboardInterrupt)
+        with pytest.raises(KeyboardInterrupt):
+            host.env().start()
+
+        assert [a["switch"] for a in host.fake.vms["build"].adapters] == [DEFAULT_SWITCH]
+        assert "dda" not in host.fake.switches
+
+    def test_an_adapter_that_was_already_there_is_never_removed(self, host):
+        host.fake.add_switch("Domain", "192.168.61.1")
+        vm = host.fake.vms["build"]
+        vm.adapters.append({"name": "Network Adapter", "switch": "Domain", "mac": "AAAAAAAAAAAA"})
+        vm.guest.addresses["AAAAAAAAAAAA"] = "192.168.61.10"
+        vm.guest.password = "something else"
+        with pytest.raises(SystemExit):
+            host.env(switch="Domain").start()
+
+        assert [a["switch"] for a in vm.adapters] == [DEFAULT_SWITCH, "Domain"]
+        assert "Domain" in host.fake.switches
+        assert not any(op.startswith("remove-") for op in host.fake.operations)
+
+    def test_a_vm_that_cannot_be_started_is_rolled_back_as_well(self, host, capsys):
+        host.fake.vms["build"].state = "Off"
+        host.fake.fail("Start-VM", "Hyper-V could not start it")
+        with pytest.raises(SystemExit):
+            host.env().start()
+
+        assert "could not start it" in capsys.readouterr().err
+        assert [a["switch"] for a in host.fake.vms["build"].adapters] == [DEFAULT_SWITCH]
+        assert "dda" not in host.fake.switches
 
 
 class TestLaterStarts:

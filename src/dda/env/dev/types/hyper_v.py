@@ -225,45 +225,64 @@ class HyperV(DeveloperEnvironmentInterface[HyperVConfig]):
             if self.config.vm or self._load_state() is not None:
                 self.app.display_waiting("Looking up the virtual machine")
             vm = self._select_vm()
-            if vm.state != "Running":
-                action = "resuming" if vm.state == "Paused" else "starting"
-                self.app.display_waiting(f"Virtual machine `{vm.name}` is {vm.state}, {action} it")
-                power_on_vm(vm.name)
-                self.app.display_waiting("Waiting for the guest to boot")
-                vm = wait_for_vm_address(vm.name)
+            plan: NetworkPlan | None = None
+            saved_state = False
+            try:
                 if vm.state != "Running":
-                    self.app.abort(f"Virtual machine `{vm.name}` is {vm.state} and could not be started.")
-                if not vm.ip_addresses:
-                    self.app.display_warning("The guest has not reported an address yet, so it may still be booting")
-                self._wait_for_booted_guest(vm)
+                    # Attach the adapter first, because a generation 1 VM only accepts one while it is turned off
+                    plan = self._ensure_network(vm)
+                    action = "resuming" if vm.state == "Paused" else "starting"
+                    self.app.display_waiting(f"Virtual machine `{vm.name}` is {vm.state}, {action} it")
+                    power_on_vm(vm.name)
+                    self.app.display_waiting("Waiting for the guest to boot")
+                    vm = wait_for_vm_address(vm.name)
+                    if vm.state != "Running":
+                        self.app.abort(f"Virtual machine `{vm.name}` is {vm.state} and could not be started.")
+                    if not vm.ip_addresses:
+                        self.app.display_warning(
+                            "The guest has not reported an address yet, so it may still be booting"
+                        )
+                    self._wait_for_booted_guest(vm)
+                else:
+                    plan = self._ensure_network(vm)
 
-            plan = self._ensure_network(vm)
-            # Pick up the adapter that may just have been added
-            vm = find_vm(vm.name)
+                # Pick up the adapter that may just have been added, and the address Hyper-V gave it
+                vm = find_vm(vm.name)
+                plan = self._with_assigned_mac(plan, vm)
 
-            saved = self._load_state()
-            state = (
-                self._reconnect(vm, saved, plan) if saved is not None and saved.vm.lower() == vm.name.lower() else None
-            )
-            if state is None:
-                state = self._prepare_guest(vm, plan)
-                if saved is not None:
-                    self._replace_saved(saved, state, vm)
+                saved = self._load_state()
+                state = (
+                    self._reconnect(vm, saved, plan)
+                    if saved is not None and saved.vm.lower() == vm.name.lower()
+                    else None
+                )
+                if state is None:
+                    state = self._prepare_guest(vm, plan)
+                    if saved is not None:
+                        self._replace_saved(saved, state, vm)
 
-            if state.switch and state.switch != plan.switch:
-                # Moving to another switch: undo what was added for the previous one
-                self._remove_network(state)
-                state.nic_added = False
+                if state.switch and state.switch != plan.switch:
+                    # Moving to another switch: undo what was added for the previous one
+                    self._remove_network(state)
+                    state.nic_added = False
 
-            same_switch = state.switch == plan.switch
-            state.nic_added = plan.nic_added or (same_switch and state.nic_added)
-            state.switch = plan.switch
-            state.active = True
-            # Record what was chosen, which `dda env dev show` displays
-            self.config = msgspec.structs.replace(
-                self.config, vm=vm.name, switch=plan.switch, forward_host=list(state.forward_host)
-            )
-            self._save_state(state)
+                same_switch = state.switch == plan.switch
+                state.nic_added = plan.nic_added or (same_switch and state.nic_added)
+                state.switch = plan.switch
+                state.active = True
+                # Record what was chosen, which `dda env dev show` displays
+                self.config = msgspec.structs.replace(
+                    self.config, vm=vm.name, switch=plan.switch, forward_host=list(state.forward_host)
+                )
+                self._save_state(state)
+                saved_state = True
+            except BaseException:
+                # Nothing recorded that dda added the adapter or the switch, so a retry would treat them as someone
+                # else's and never remove them. This includes a wrong password, or the prompt being interrupted.
+                if plan is not None and not saved_state and (plan.nic_added or plan.created):
+                    self._undo_network(vm.name, plan.switch, adapter=plan.nic_added)
+                raise
+
             self._write_registration(state)
             self._ensure_proxy_task()
             self.ensure_browser_proxy_started()
@@ -915,19 +934,34 @@ class HyperV(DeveloperEnvironmentInterface[HyperVConfig]):
             updated = msgspec.structs.replace(updated, guest_address=address)
         return updated
 
+    @staticmethod
+    def _with_assigned_mac(plan: NetworkPlan, vm: VM) -> NetworkPlan:
+        """A dynamic MAC address is only assigned once the VM has run, so look it up again after starting it."""
+        if plan.mac:
+            return plan
+
+        for adapter in vm.adapters:
+            if adapter.switch == plan.switch and adapter.mac:
+                return plan._replace(mac=adapter.mac)
+
+        return plan
+
     def _remove_network(self, state: HyperVState) -> None:
         """
         Undo only what dda added: the adapter it attached, and the switch if dda owns it and nothing else
         uses it. A switch belongs to dda rather than to an environment, so any environment can remove it
         once the last VM is gone, and one that dda did not create is never removed.
         """
+        self._undo_network(state.vm, state.switch, adapter=state.nic_added)
+
+    def _undo_network(self, vm: str, switch: str, *, adapter: bool) -> None:
         from dda.utils.hyperv import HyperVError, remove_switch_if_unused, remove_vm_adapter
 
         try:
-            if state.nic_added and state.switch:
-                remove_vm_adapter(state.vm, state.switch)
-            if state.switch and remove_switch_if_unused(state.switch):
-                self.app.display_info(f"Removed the `{state.switch}` virtual switch")
+            if adapter and switch:
+                remove_vm_adapter(vm, switch)
+            if switch and remove_switch_if_unused(switch):
+                self.app.display_info(f"Removed the `{switch}` virtual switch")
         except HyperVError as e:
             self.app.display_warning(f"Could not remove the network that was added for this environment: {e}")
 

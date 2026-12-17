@@ -164,7 +164,8 @@ class FakeHyperV:
                 "adapters": [
                     {
                         "switch": adapter["switch"],
-                        "mac": adapter["mac"],
+                        # A dynamic MAC address is only assigned once the VM has run
+                        "mac": "" if adapter.get("pending_mac") else adapter["mac"],
                         "volatile": adapter["switch"] == DEFAULT_SWITCH,
                         "ips": [vm.guest.addresses[adapter["mac"]]]
                         if vm.state == "Running" and adapter["mac"] in vm.guest.addresses
@@ -219,14 +220,17 @@ class FakeHyperV:
         vm = self.vms[env["DDA_VM"]]
         existing = next((a for a in vm.adapters if a["switch"] == env["DDA_SWITCH"]), None)
         if existing:
-            return json.dumps({"mac": existing["mac"], "added": False})
+            return json.dumps({"mac": "" if existing.get("pending_mac") else existing["mac"], "added": False})
         if vm.generation == 1 and vm.state != "Off":
             message = f"{vm.name} is a generation 1 virtual machine, and Hyper-V can only add a network adapter"
             raise HyperVError(message)
         adapter = {"name": env["DDA_ADAPTER"], "switch": env["DDA_SWITCH"], "mac": self._mac()}
+        pending = vm.state == "Off"
+        if pending:
+            adapter["pending_mac"] = "yes"
         vm.adapters.append(adapter)
         self.operations.append(f"add-adapter {vm.name} {adapter['switch']}")
-        return json.dumps({"mac": adapter["mac"], "added": True})
+        return json.dumps({"mac": "" if pending else adapter["mac"], "added": True})
 
     def _remove_adapter(self, env: dict[str, str], script: str) -> str:  # noqa: ARG002
         vm = self.vms.get(env["DDA_VM"])
@@ -244,6 +248,8 @@ class FakeHyperV:
         if vm.state in {"Off", "Saved", "Paused"}:
             self.operations.append(f"power-on {vm.name}")
             vm.state = "Running"
+            for adapter in vm.adapters:
+                adapter.pop("pending_mac", None)
         return ""
 
     def _register_task(self, env: dict[str, str], script: str) -> str:  # noqa: ARG002
