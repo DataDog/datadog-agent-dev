@@ -218,9 +218,9 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
                 "--name",
                 self.container_name,
                 "-p",
-                f"{self.ssh_port}:22",
+                f"127.0.0.1:{self.ssh_port}:22",
                 "-p",
-                f"{self.mcp_port}:9000",
+                f"127.0.0.1:{self.mcp_port}:9000",
                 "-v",
                 "/var/run/docker.sock:/var/run/docker.sock",
             ]
