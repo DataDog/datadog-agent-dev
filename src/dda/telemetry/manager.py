@@ -98,6 +98,10 @@ class TelemetryManager:
         from dda.config.constants import AppEnvVars
         from dda.utils.ci import running_in_ci
 
+        # An environment can opt out before the first command, but cannot override a user's opt-out.
+        if os.environ.get(AppEnvVars.TELEMETRY_ENABLED, "").lower() in {"0", "false"}:
+            return False
+
         # CI has no keyring to read the API key from, so only send telemetry there when the key is provided
         if running_in_ci() and not os.environ.get(AppEnvVars.TELEMETRY_API_KEY):
             return False

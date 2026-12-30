@@ -68,6 +68,20 @@ def test_disabled_in_ci_without_api_key(mocker, temp_dir):
     app.subprocess.spawn_daemon.assert_not_called()
 
 
+@pytest.mark.parametrize("value", ["0", "false"])
+@pytest.mark.usefixtures("not_in_ci")
+def test_opt_out_before_first_command(mocker, monkeypatch, value):
+    monkeypatch.setenv(AppEnvVars.TELEMETRY_ENABLED, value)
+    monkeypatch.setenv(AppEnvVars.TELEMETRY_API_KEY, "ignored")
+    app = mocker.Mock()
+    manager = TelemetryManager(app)
+    manager.watch()
+
+    assert not manager.enabled
+    assert manager.api_key is None
+    app.subprocess.spawn_daemon.assert_not_called()
+
+
 @pytest.mark.usefixtures("in_ci")
 def test_enabled_in_ci_with_api_key(mocker, monkeypatch, temp_dir):
     monkeypatch.setenv(AppEnvVars.TELEMETRY_API_KEY, "foo")
