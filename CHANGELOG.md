@@ -8,13 +8,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## Unreleased
 
-***Added:***
-
-- Add `dda env dev ssh doctor` to diagnose SSH identities and migrate legacy personal keys.
+## 0.42.0 - 2026-12-29
 
 ***Changed:***
 
-- **Breaking:** Linux developer environments now require `~/.ssh/dd.pub` to select a personal GitHub key loaded in the host SSH agent. Use `~/.ssh/ddoghq.pub` for access to `ddoghq` and `ddoghq-*` organizations, and recreate existing environments after configuring these selectors.
+- Linux dev envs now require `~/.ssh/dd.pub` for personal GitHub access and `~/.ssh/ddoghq.pub` for access to `ddoghq` and `ddoghq-*` organizations. Both files select keys from the host SSH agent (#321)
+
+***Added:***
+
+- Add `dda env dev ssh doctor` to diagnose SSH identities and migrate legacy personal keys (#321)
+- Support `owner/repository@ref` when cloning or mounting repositories in Linux dev envs. Mounted enterprise repositories require canonical GitHub HTTPS URLs for `origin` and any explicit push URLs (#321)
+- Add `dda self browser-proxy` commands to start and stop the proxy, check its status and view its log (#334)
+- Allow dev env types to hide unsupported options from `dda env dev start` and `dda env dev show` and reject them in their configuration (#335)
+- Show the reason for an unknown or error state when a dev env reports one (#335)
+
+***Fixed:***
+
+- Restrict SSH and MCP ports to localhost in new Linux dev containers (#338)
+- Fix `dda env dev start` help text on Windows and show a usage error for unavailable Windows environment types (#335)
 
 ## 0.41.0 - 2026-12-08
 
