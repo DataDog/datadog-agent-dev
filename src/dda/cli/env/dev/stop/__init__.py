@@ -32,11 +32,12 @@ def cmd(app: Application, *, env_type: str, instance: str, remove: bool) -> None
         instance=instance,
     )
     status = env.status()
-    expected_state = EnvironmentState.STARTED
-    if status.state != expected_state:
+    transition_states = {EnvironmentState.STARTED, EnvironmentState.STARTING}
+    if status.state not in transition_states:
         show_status_problem(app, status)
         app.abort(
-            f"Cannot stop developer environment `{env_type}` in state `{status.state}`, must be `{expected_state}`"
+            f"Cannot stop developer environment `{env_type}` in state `{status.state}`, must be one of: "
+            f"{', '.join(sorted(transition_states))}"
         )
 
     env.stop()

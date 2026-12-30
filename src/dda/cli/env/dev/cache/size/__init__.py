@@ -30,6 +30,7 @@ def cmd(app: Application, *, env_type: str, instance: str) -> None:
         app=app,
         name=env_type,
         instance=instance,
+        for_cache=True,
     )
     size = env.cache_size()
 

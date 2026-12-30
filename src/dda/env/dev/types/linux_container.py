@@ -14,6 +14,8 @@ from dda.env.dev.interface import DeveloperEnvironmentConfig, DeveloperEnvironme
 from dda.utils.fs import cp_r, temp_directory
 from dda.utils.git.constants import GitEnvVars
 
+DEFAULT_IMAGE = "registry.datadoghq.com/agent-dev-env-linux"
+
 
 def _make_xdg_open_script(proxy_port: int, ssh_port: int) -> str:
     """Return the xdg-open script with both ports substituted.
@@ -83,6 +85,14 @@ if TYPE_CHECKING:
 
 
 class LinuxContainerConfig(DeveloperEnvironmentConfig):
+    headless: Annotated[
+        bool,
+        msgspec.Meta(
+            extra={
+                "help": "Use a headless image and native container exec without SSH, port publishing or host credentials",
+            }
+        ),
+    ] = False
     image: Annotated[
         str,
         msgspec.Meta(
@@ -90,7 +100,7 @@ class LinuxContainerConfig(DeveloperEnvironmentConfig):
                 "help": "The container image to use",
             }
         ),
-    ] = "registry.datadoghq.com/agent-dev-env-linux"
+    ] = DEFAULT_IMAGE
     no_pull: Annotated[
         bool,
         msgspec.Meta(
@@ -195,6 +205,11 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
         from dda.env.models import EnvironmentState
         from dda.utils.retry import wait_for
 
+        if self.config.headless and self.config.clone:
+            self.app.abort("Headless environments require a local checkout. Disable cloning to continue.")
+        if self.config.headless and self.config.image == DEFAULT_IMAGE:
+            self.app.abort("Select a compatible headless image with `--image`. The default image requires SSH.")
+
         if self.__container_state is None:
             self.status()
         container = self.container_name
@@ -209,71 +224,83 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
                 self.docker.wait(pull_command, message=f"Pulling image: {self.config.image}")
 
             self.shared_dir.ensure_dir()
-            self._write_xdg_open_script()
-            command = [
-                "create",
-                "--pull",
-                "never",
-                "--name",
-                self.container_name,
-                "-p",
-                f"{self.ssh_port}:22",
-                "-p",
-                f"{self.mcp_port}:9000",
-                "-v",
-                "/var/run/docker.sock:/var/run/docker.sock",
-            ]
-            command.extend((
-                "--add-host",
-                "host.docker.internal:host-gateway",
-            ))
+            env = EnvVars()
+            env["DD_SHELL"] = self.config.shell
+            env[AppEnvVars.ENV_TYPE] = self.name
+            env[AppEnvVars.ENV_MANAGER] = "dda"
+
+            host_ids = []
             if sys.platform != "win32":
+                host_ids = ["-e", f"HOST_UID={os.getuid()}", "-e", f"HOST_GID={os.getgid()}"]
+
+            command = ["create", "--pull", "never", "--name", self.container_name]
+            if self.config.headless:
+                # A tmpfs is empty on every boot, unlike files in the writable container layer.
+                command.extend(("--init", "--tmpfs", "/run/dda", *host_ids))
+                command.extend(("-e", "DD_SHELL", "-e", AppEnvVars.ENV_TYPE, "-e", AppEnvVars.ENV_MANAGER))
+                # Container engines can automatically inject local proxy URLs, including credentials.
+                for proxy in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "FTP_PROXY", "NO_PROXY"):
+                    command.extend(("-e", f"{proxy}=", "-e", f"{proxy.lower()}="))
+            else:
+                self._write_xdg_open_script()
+                command.extend((
+                    "-p",
+                    f"{self.ssh_port}:22",
+                    "-p",
+                    f"{self.mcp_port}:9000",
+                    "-v",
+                    "/var/run/docker.sock:/var/run/docker.sock",
+                    "--add-host",
+                    "host.docker.internal:host-gateway",
+                    *host_ids,
+                    "-e",
+                    "BROWSER",
+                    "-v",
+                    f"{self._xdg_open_script_path}:/usr/local/bin/xdg-open:ro",
+                ))
+
+                # These forwarded env vars reach SSH `run`/`shell` sessions, not just the daemon, because
+                # the image persists them to /etc/environment and pam_env loads them per session.
                 command.extend((
                     "-e",
-                    f"HOST_UID={os.getuid()}",
+                    "DD_SHELL",
                     "-e",
-                    f"HOST_GID={os.getgid()}",
+                    AppEnvVars.TELEMETRY_API_KEY,
+                    "-e",
+                    AppEnvVars.TELEMETRY_USER_MACHINE_ID,
+                    "-e",
+                    GitEnvVars.AUTHOR_NAME,
+                    "-e",
+                    GitEnvVars.AUTHOR_EMAIL,
+                    "-e",
+                    AppEnvVars.ENV_TYPE,
+                    "-e",
+                    AppEnvVars.ENV_MANAGER,
+                    "-e",
+                    "AWS_PROFILE",
+                    "-e",
+                    "AWS_REGION",
+                    "-e",
+                    "AWS_DEFAULT_REGION",
                 ))
-            command.extend((
-                "-e",
-                "BROWSER",
-                "-v",
-                f"{self._xdg_open_script_path}:/usr/local/bin/xdg-open:ro",
-            ))
-
-            # These forwarded env vars reach SSH `run`/`shell` sessions, not just the daemon, because
-            # the image persists them to /etc/environment and pam_env loads them per session.
-            command.extend((
-                "-e",
-                "DD_SHELL",
-                "-e",
-                AppEnvVars.TELEMETRY_API_KEY,
-                "-e",
-                AppEnvVars.TELEMETRY_USER_MACHINE_ID,
-                "-e",
-                GitEnvVars.AUTHOR_NAME,
-                "-e",
-                GitEnvVars.AUTHOR_EMAIL,
-                "-e",
-                AppEnvVars.ENV_TYPE,
-                "-e",
-                AppEnvVars.ENV_MANAGER,
-                "-e",
-                "AWS_PROFILE",
-                "-e",
-                "AWS_REGION",
-                "-e",
-                "AWS_DEFAULT_REGION",
-            ))
+                env["BROWSER"] = "xdg-open"
+                env[AppEnvVars.TELEMETRY_USER_MACHINE_ID] = self.app.telemetry.user.machine_id
+                if self.app.telemetry.api_key is not None:
+                    env[AppEnvVars.TELEMETRY_API_KEY] = self.app.telemetry.api_key
+                if self.app.config.tools.git.author.name:
+                    env[GitEnvVars.AUTHOR_NAME] = self.app.config.tools.git.author.name
+                if self.app.config.tools.git.author.email:
+                    env[GitEnvVars.AUTHOR_EMAIL] = self.app.config.tools.git.author.email
 
             if self.config.arch is not None:
                 command.extend(("--platform", f"linux/{self.config.arch}"))
 
             command.extend(("-v", f"{self.shared_dir}:/.shared"))
 
-            for shared_shell_file in self.shell.collect_shared_files():
-                unix_path = shared_shell_file.relative_to(self.global_shared_dir).as_posix()
-                command.extend(("-v", f"{shared_shell_file}:/.shared/{unix_path}"))
+            if not self.config.headless:
+                for shared_shell_file in self.shell.collect_shared_files():
+                    unix_path = shared_shell_file.relative_to(self.global_shared_dir).as_posix()
+                    command.extend(("-v", f"{shared_shell_file}:/.shared/{unix_path}"))
 
             for mount in self.data_volumes:
                 command.extend(("--mount", mount.as_csv()))
@@ -281,7 +308,7 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
             for mount in self.cache_volumes:
                 command.extend(("--mount", mount.as_csv()))
 
-            if not self.config.no_secrets:
+            if not self.config.headless and not self.config.no_secrets:
                 self._add_secret_mounts(command)
 
             if not self.config.clone:
@@ -314,19 +341,6 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
 
             command.append(self.config.image)
 
-            env = EnvVars()
-            env["DD_SHELL"] = self.config.shell
-            env["BROWSER"] = "xdg-open"
-            env[AppEnvVars.ENV_TYPE] = self.name
-            env[AppEnvVars.ENV_MANAGER] = "dda"
-            env[AppEnvVars.TELEMETRY_USER_MACHINE_ID] = self.app.telemetry.user.machine_id
-            if self.app.telemetry.api_key is not None:
-                env[AppEnvVars.TELEMETRY_API_KEY] = self.app.telemetry.api_key
-            if self.app.config.tools.git.author.name:
-                env[GitEnvVars.AUTHOR_NAME] = self.app.config.tools.git.author.name
-            if self.app.config.tools.git.author.email:
-                env[GitEnvVars.AUTHOR_EMAIL] = self.app.config.tools.git.author.email
-
             with self.app.status(f"Creating container: {self.container_name}"):
                 container = self.docker.capture(command, env=env).strip()
             try:
@@ -337,12 +351,20 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
                 raise
 
         self.docker.wait(["start", container], message=f"Starting container: {self.container_name}")
-        if self.__container_state in {"exited", "paused"}:
+        if not self.config.headless and self.__container_state in {"exited", "paused"}:
             self.ensure_browser_proxy_started()
             return
 
         with self.app.status(f"Waiting for container: {self.container_name}"):
-            wait_for(self.check_readiness, timeout=30, interval=0.3)
+            try:
+                wait_for(self.check_readiness, timeout=120 if self.config.headless else 30, interval=0.3)
+            except RuntimeError as error:
+                if not self.config.headless:
+                    raise
+                self.app.abort(str(error))
+
+        if self.config.headless:
+            return
 
         self.ensure_browser_proxy_started()
         self.ensure_ssh_config()
@@ -367,6 +389,13 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
 
     def remove(self) -> None:
         self.docker.wait(["rm", "-f", self.container_name], message=f"Removing container: {self.container_name}")
+
+    def remove_config(self) -> None:
+        # Cache volumes outlive their container. Retain only the engine and volume selectors.
+        if self.config_file.is_file():
+            selectors = {"cli": self.config.cli, "headless": self.config.headless, "arch": self.config.arch}
+            self.cache_config_file.write_atomic(msgspec.json.encode(selectors), "wb")
+        super().remove_config()
 
     def status(self) -> EnvironmentStatus:
         import json
@@ -399,6 +428,12 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
         self.__container_state = status
         if status == "running":
             state = EnvironmentState.STARTED
+            if self.config.headless:
+                ready = self.docker.capture(
+                    ["exec", "--user", "dd", self.container_name, "cat", "/run/dda/ready"], check=False
+                )
+                if ready.strip() != "ready":
+                    state = EnvironmentState.STARTING
         elif status in {"created", "paused"}:
             state = EnvironmentState.STOPPED
         elif status == "exited":
@@ -413,14 +448,20 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
         return EnvironmentStatus(state=state)
 
     def launch_shell(self, *, repo: str | None = None) -> NoReturn:
-        self.ensure_ssh_config()
-        self.ensure_browser_proxy_started()
-        ssh_command = self.ssh_base_command()
-        ssh_command.append(self.shell.get_login_command(cwd=self.repo_path(repo)))
-        process = self.app.subprocess.attach(ssh_command, check=False)
+        if self.config.headless:
+            command = self.construct_command([self.config.shell, "-l"], cwd=self.repo_path(repo))
+        else:
+            self.ensure_ssh_config()
+            self.ensure_browser_proxy_started()
+            command = self.ssh_base_command()
+            command.append(self.shell.get_login_command(cwd=self.repo_path(repo)))
+        process = self.app.subprocess.attach(command, check=False)
         self.app.abort(code=process.returncode)
 
     def code(self, *, editor: EditorInterface, repo: str | None = None) -> None:
+        if self.config.headless:
+            self.app.abort("Headless environments do not support SSH editors. Use `dda env dev shell` instead.")
+
         if editor.name not in {"vscode", "cursor"}:
             self.app.abort(f"Unsupported editor: {editor.name}")
 
@@ -444,6 +485,11 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
         editor.open_via_ssh(server=self.hostname, port=self.ssh_port, path=repo_path)
 
     def run_command(self, command: list[str], *, repo: str | None = None) -> None:
+        if self.config.headless:
+            # Inherit the caller's actual streams, including piped stdin, without an intermediate PTY.
+            self.app.subprocess.attach(self.construct_command(command, cwd=self.repo_path(repo)))
+            return
+
         self.ensure_ssh_config()
         self.ensure_browser_proxy_started()
         self.app.subprocess.run(self.construct_command(command, cwd=self.repo_path(repo)))
@@ -543,6 +589,8 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
 
     def get_volume_name(self, key: str) -> str:
         name = f"dda-env-dev-{self.name}-{key}"
+        if self.config.headless:
+            name += "-headless"
         if self.config.arch is not None:
             name += f"-{self.config.arch}"
         return name
@@ -583,11 +631,31 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
         if cwd is None:
             cwd = self.home_dir
 
+        if self.config.headless:
+            args = [self.docker.path, "exec", "-i"]
+            if sys.stdin and sys.stdin.isatty() and sys.stdout and sys.stdout.isatty():
+                args.append("-t")
+            return [*args, "--user", "dd", "--workdir", cwd, self.container_name, *command]
+
         ssh_command = self.ssh_base_command()
         ssh_command.append(self.shell.format_command(command, cwd=cwd))
         return ssh_command
 
     def check_readiness(self) -> None:
+        if self.config.headless:
+            from dda.env.models import EnvironmentState
+            from dda.utils.retry import FailFastError
+
+            state = self.status().state
+            if state == EnvironmentState.STARTED:
+                return
+            if state != EnvironmentState.STARTING:
+                logs = self.docker.capture(["logs", self.container_name], cross_streams=True, check=False)
+                msg = f"Headless container `{self.container_name}` failed to start ({state}): {logs}"
+                raise FailFastError(RuntimeError(msg))
+            msg = f"Waiting for the headless image to initialize /run/dda/ready in `{self.container_name}`"
+            raise RuntimeError(msg)
+
         # The `docker logs` command outputs to stderr
         output = self.docker.capture(["logs", self.container_name], cross_streams=True)
         if "Server listening on :: port 22" not in output:
@@ -612,11 +680,17 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
 
     def _container_cp(self, source: str, destination: str, *args: Any) -> None:
         """Runs a `cp -r` command inside the context of the container"""
-        self.run_command(["cp", "-r", f'"{source}"', f'"{destination}"', *args])
+        self.run_command(["cp", "-r", *self._transfer_paths(source, destination), *args])
 
     def _container_mv(self, source: str, destination: str, *args: Any) -> None:
         """Runs a `mv` command inside the context of the container"""
-        self.run_command(["mv", f'"{source}"', f'"{destination}"', *args])
+        self.run_command(["mv", *self._transfer_paths(source, destination), *args])
+
+    def _transfer_paths(self, source: str, destination: str) -> tuple[str, str]:
+        # Only SSH sends paths through a remote shell. Container exec takes literal arguments.
+        if self.config.headless:
+            return source, destination
+        return f'"{source}"', f'"{destination}"'
 
     def export_path(
         self,

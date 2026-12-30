@@ -69,11 +69,13 @@ class DeveloperEnvironmentInterface(ABC, Generic[ConfigT]):
         name: str,
         instance: str,
         config: ConfigT | None = None,
+        for_cache: bool = False,
     ) -> None:
         self.__app = app
         self.__name = name
         self.__instance = instance
         self.__config = config
+        self.__for_cache = for_cache
 
     @abstractmethod
     def start(self) -> None:
@@ -102,7 +104,8 @@ class DeveloperEnvironmentInterface(ABC, Generic[ConfigT]):
 
         This method will only be called if the environment's
         [status][dda.env.dev.interface.DeveloperEnvironmentInterface.status] is
-        [started][dda.env.models.EnvironmentState.STARTED].
+        [started][dda.env.models.EnvironmentState.STARTED] or
+        [starting][dda.env.models.EnvironmentState.STARTING].
 
         Users trigger this method by running the [`env dev stop`](../../../cli/commands.md#dda-env-dev-stop) command.
         """
@@ -290,6 +293,11 @@ class DeveloperEnvironmentInterface(ABC, Generic[ConfigT]):
         return self.storage_dirs.data.joinpath("config.json")
 
     @cached_property
+    def cache_config_file(self) -> Path:
+        """Settings needed to locate the instance's cache after removal."""
+        return self.storage_dirs.data / "cache.json"
+
+    @cached_property
     def shared_dir(self) -> Path:
         """
         The path to the directory that is used to share data between the host and the environment.
@@ -329,9 +337,12 @@ class DeveloperEnvironmentInterface(ABC, Generic[ConfigT]):
             self.config_file.unlink()
 
     def __load_config(self) -> ConfigT:
+        path = self.config_file
+        if self.__for_cache and not path.is_file():
+            path = self.cache_config_file
         config = (
-            msgspec.json.decode(self.config_file.read_bytes(), type=self.config_class())
-            if self.config_file.is_file()
+            msgspec.json.decode(path.read_bytes(), type=self.config_class())
+            if path.is_file()
             else self.config_class()()
         )
         return cast(ConfigT, config)

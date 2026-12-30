@@ -58,6 +58,7 @@ nav:
     - Plugins: how-to/extend/plugin.md
   - Developer environments:
     - Browser forwarding: how-to/dev-env/browser-forwarding.md
+    - Headless containers: how-to/dev-env/headless.md
   - Feature flags:
     - CI: how-to/feature-flags/ci.md
 - Tutorials:

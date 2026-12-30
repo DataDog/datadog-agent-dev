@@ -116,6 +116,7 @@ def test_default_config(app):
         "arch": None,
         "cli": "docker",
         "clone": False,
+        "headless": False,
         "image": "registry.datadoghq.com/agent-dev-env-linux",
         "no_pull": False,
         "no_secrets": False,
@@ -1175,13 +1176,147 @@ class TestStart:
         assert create_command[create_command.index(git_dir_mount) - 1] == "-v"
 
 
-class TestRestart:
+class TestHeadless:
     @pytest.fixture
     def container(self, app, mocker):
-        config = LinuxContainerConfig(cli="podman", shell="bash")
+        config = LinuxContainerConfig(headless=True, image="test:headless", cli="podman", shell="bash")
         env = LinuxContainer(app=app, name="linux-container", instance="default", config=config)
         env.docker = mocker.Mock(path="podman")
         return env
+
+    def test_start(self, container, mocker, temp_dir):
+        checkout = temp_dir / "datadog-agent"
+        checkout.ensure_dir()
+        container.config.extra_volume_specs = ["/host/trust:/trust:ro"]
+        container.config.extra_mount_specs = ["type=volume,src=extra,dst=/extra"]
+        for name in (
+            "ensure_ssh_config",
+            "ensure_browser_proxy_started",
+            "_write_xdg_open_script",
+            "_add_secret_mounts",
+        ):
+            mocker.patch.object(container, name, side_effect=AssertionError(name))
+        mocker.patch.object(container.shell, "collect_shared_files", side_effect=AssertionError)
+        mocker.patch.object(
+            type(container.app), "telemetry", new_callable=mocker.PropertyMock, side_effect=AssertionError
+        )
+        container.docker.capture.side_effect = ["[]", "", "new-id\n", '[{"State":{"Status":"running"}}]', "ready\n"]
+        with checkout.as_cwd():
+            container.start()
+
+        args = container.docker.capture.call_args_list[2].args[0]
+        assert args[0] == "create"
+        assert container.docker.wait.call_args.args[0] == ["start", "new-id"]
+        assert args[-1] == "test:headless"
+        assert "--init" in args
+        assert args[args.index("--tmpfs") + 1] == "/run/dda"
+        assert f"{checkout}:/repos/datadog-agent" in args
+        assert f"{container.shared_dir}:/.shared" in args
+        assert "/host/trust:/trust:ro" in args
+        assert "type=volume,src=extra,dst=/extra" in args
+        for key in ("data", "cache"):
+            assert container.get_volume_name(key) == f"dda-env-dev-linux-container-{key}-headless"
+        assert not {"--entrypoint", "--add-host", "-p", "BROWSER", "AWS_PROFILE", "DDA_TELEMETRY_API_KEY"} & set(args)
+        assert not any("docker.sock" in arg or "/.shared/shell/" in arg for arg in args)
+        for proxy in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "FTP_PROXY", "NO_PROXY"):
+            for name in (proxy, proxy.lower()):
+                assert args[args.index(f"{name}=") - 1] == "-e"
+
+    @pytest.mark.parametrize("remove", [("stop", "-r"), ("remove",)])
+    def test_cache_after_removal(self, container, dda, mocker, remove):
+        container.config.arch = "arm64"
+        container.save_config()
+        state = "running" if remove[0] == "stop" else "exited"
+        inspection = json.dumps([{"State": {"Status": state, "ExitCode": 0}}])
+        workstation = "dda-env-dev-linux-container-cache"
+        headless = f"{workstation}-headless-arm64"
+        capture = mocker.patch(
+            "dda.tools.docker.Docker.capture",
+            autospec=True,
+            side_effect=[
+                inspection,
+                *(["ready"] if state == "running" else []),
+                f"{workstation} 2MB\n{headless} 3MB\n",
+                "[]",
+                "",
+                f"{workstation}\n{headless}\n",
+            ],
+        )
+        wait = mocker.patch("dda.tools.docker.Docker.wait", autospec=True)
+        dda("env", "dev", *remove).check_exit_code(0)
+        assert not container.config_file.exists()
+        result = dda("env", "dev", "cache", "size")
+        result.check_exit_code(0)
+        assert "3.00 MiB" in result.output
+        dda("env", "dev", "cache", "remove").check_exit_code(0)
+        assert wait.call_args.args[1] == ["volume", "rm", headless]
+        assert all(call.args[0].path == "podman" for call in capture.call_args_list + wait.call_args_list)
+
+        # A new instance takes precedence over the previous cache selection.
+        current = LinuxContainer(app=container.app, name=container.name, instance=container.instance)
+        assert not current.config.headless
+        current.save_config()
+        capture.side_effect = [f"{workstation} 2MB\n{headless} 3MB\n"]
+        result = dda("env", "dev", "cache", "size")
+        result.check_exit_code(0)
+        assert "2.00 MiB" in result.output
+        assert capture.call_args.args[0].path == "docker"
+
+    def test_restart_uses_saved_config_before_status(self, container, dda, config_file, mocker):
+        container.save_config()
+        original = container.config_file.read_bytes()
+        config_file.data["envs"] = {"linux-container": {"image": "other", "cli": "other", "headless": False}}
+        config_file.save()
+        capture = mocker.patch(
+            "dda.tools.docker.Docker.capture",
+            autospec=True,
+            side_effect=['[{"State":{"Status":"exited","ExitCode":0}}]', '[{"State":{"Status":"running"}}]', "ready"],
+        )
+        start = mocker.patch("dda.tools.docker.Docker.wait")
+        mocker.patch.object(LinuxContainer, "ensure_browser_proxy_started", side_effect=AssertionError)
+        result = dda("env", "dev", "start")
+        result.check_exit_code(0)
+        assert capture.call_args_list[0].args[0].path == "podman"
+        assert capture.call_args.args[1] == ["exec", "--user", "dd", container.container_name, "cat", "/run/dda/ready"]
+        assert start.call_args.args[0] == ["start", container.container_name]
+        assert container.config_file.read_bytes() == original
+        capture.side_effect = ['[{"State":{"Status":"exited","ExitCode":0}}]']
+        result = dda("env", "dev", "start", "--image", "other")
+        result.check_exit_code(1)
+        assert "Cannot reconfigure an existing environment" in result.output
+        start.assert_called_once()
+
+    @pytest.mark.parametrize(("args", "image"), [([], "configured"), (["--image", "override"], "override")])
+    def test_recreate_missing_container(self, container, dda, config_file, mocker, temp_dir, args, image):
+        container.config_file.parent.ensure_dir()
+        container.config_file.write_text('{"cli":"old-engine","image":"old-ssh"}', encoding="utf-8")
+        config_file.data["envs"] = {
+            "linux-container": {"headless": True, "image": "configured", "cli": "podman", "no_pull": True}
+        }
+        config_file.save()
+        capture = mocker.patch(
+            "dda.tools.docker.Docker.capture",
+            autospec=True,
+            side_effect=["[]", "", "[]", "", "new-id", '[{"State":{"Status":"running"}}]', "ready"],
+        )
+        wait = mocker.patch("dda.tools.docker.Docker.wait")
+        mocker.patch.object(LinuxContainer, "ensure_browser_proxy_started", side_effect=AssertionError)
+        checkout = temp_dir / "datadog-agent"
+        checkout.ensure_dir()
+        with checkout.as_cwd():
+            dda("env", "dev", "start", *args).check_exit_code(0)
+
+        assert [call.args[0].path for call in capture.call_args_list] == ["old-engine"] * 2 + ["podman"] * 5
+        wait.assert_called_once()
+        assert wait.call_args.args[0] == ["start", "new-id"]
+        command = capture.call_args_list[4].args[1]
+        assert command[0] == "create"
+        assert "--init" in command
+        assert command[-1] == image
+        saved = json.loads(container.config_file.read_bytes())
+        assert saved["image"] == image
+        assert saved["headless"] is True
+        assert saved["cli"] == "podman"
 
     def test_unreachable_saved_engine_preserves_settings(self, container, dda, mocker):
         container.save_config()
@@ -1200,6 +1335,28 @@ class TestRestart:
         with pytest.raises(SystemExit):
             container.status()
         assert "Cannot inspect existing container" in container.app.last_error
+
+    def test_failed_creation_does_not_save_config(self, container, temp_dir):
+        checkout = temp_dir / "datadog-agent"
+        checkout.ensure_dir()
+        container.config.no_pull = True
+        container.docker.capture.side_effect = ["[]", "", SystemExit(1)]
+        with checkout.as_cwd(), pytest.raises(SystemExit):
+            container.start()
+        assert container.docker.capture.call_args.args[0][0] == "create"
+        container.docker.wait.assert_not_called()
+        assert not container.config_file.exists()
+
+    def test_failed_save_removes_only_the_new_container(self, container, temp_dir, mocker):
+        checkout = temp_dir / "datadog-agent"
+        checkout.ensure_dir()
+        container.config.no_pull = True
+        container.docker.capture.side_effect = ["[]", "", "new-id"]
+        mocker.patch.object(container, "save_config", side_effect=OSError("disk full"))
+        with checkout.as_cwd(), pytest.raises(OSError, match="disk full"):
+            container.start()
+        container.docker.wait.assert_called_once()
+        assert container.docker.wait.call_args.args[0] == ["rm", "new-id"]
 
     def test_failed_first_start_retries_ssh_setup_on_saved_engine(self, container, dda, mocker):
         container.save_config()
@@ -1233,15 +1390,40 @@ class TestRestart:
     def test_stopped_container_without_settings_is_not_reconfigured(self, dda, mocker):
         mocker.patch("dda.tools.docker.Docker.capture", return_value='[{"State":{"Status":"exited","ExitCode":0}}]')
         wait = mocker.patch("dda.tools.docker.Docker.wait")
-        result = dda("env", "dev", "start", "--image", "new")
+        result = dda("env", "dev", "start", "--headless", "--image", "new")
         result.check_exit_code(1)
         assert "without its saved configuration" in result.output
         wait.assert_not_called()
 
+    @pytest.mark.parametrize("error", [RuntimeError("Timed out"), KeyboardInterrupt()])
+    def test_incomplete_start_can_be_stopped(self, container, dda, mocker, temp_dir, error):
+        checkout = temp_dir / "datadog-agent"
+        checkout.ensure_dir()
+        running = '[{"State":{"Status":"running"}}]'
+        capture = mocker.patch(
+            "dda.tools.docker.Docker.capture", autospec=True, side_effect=["[]", "", "new-id", running, "", running, ""]
+        )
+        wait = mocker.patch("dda.tools.docker.Docker.wait")
+        mocker.patch("dda.utils.retry.wait_for", side_effect=error)
+        mocker.patch.object(LinuxContainer, "ensure_ssh_config", side_effect=AssertionError)
+        mocker.patch.object(LinuxContainer, "ensure_browser_proxy_started", side_effect=AssertionError)
+        with checkout.as_cwd():
+            result = dda("env", "dev", "start", "--cli", "podman", "--headless", "--image", "test", "--no-pull")
+        result.check_exit_code(1)
+        assert container.config_file.is_file()
+        assert wait.call_args.args[0] == ["start", "new-id"]
+        result = dda("env", "dev", "run", "--", "pwd")
+        result.check_exit_code(1)
+        assert "starting" in result.output
+        dda("env", "dev", "stop", "-r").check_exit_code(0)
+        assert all(call.args[0].path == "podman" for call in capture.call_args_list)
+        assert [call.args[0][0] for call in wait.call_args_list] == ["start", "stop", "rm"]
+        assert not container.config_file.exists()
+
     def test_old_ssh_config_keeps_ssh(self, container, dda, config_file, mocker):
         container.save_config()
         container.config_file.write_text('{"cli":"docker","image":"original"}', encoding="utf-8")
-        config_file.data["envs"] = {"linux-container": {"image": "other"}}
+        config_file.data["envs"] = {"linux-container": {"image": "other", "headless": True}}
         config_file.save()
         mocker.patch("dda.tools.docker.Docker.capture", return_value='[{"State":{"Status":"exited","ExitCode":0}}]')
         mocker.patch("dda.tools.docker.Docker.wait")
@@ -1249,6 +1431,66 @@ class TestRestart:
         dda("env", "dev", "start").check_exit_code(0)
         proxy.assert_called_once()
         assert json.loads(container.config_file.read_text()) == {"cli": "docker", "image": "original"}
+
+    def test_wait_for_current_boot(self, container):
+        container.docker.capture.side_effect = [
+            '[{"State":{"Status":"running"}}]',
+            "",
+            '[{"State":{"Status":"running"}}]',
+            "ready",
+        ]
+        assert container.status().state == EnvironmentState.STARTING
+        container.check_readiness()
+
+    def test_failed_start_reports_error_without_retry(self, container, mocker):
+        mocker.patch("dda.utils.retry.time.sleep", side_effect=AssertionError)
+        container.docker.capture.side_effect = [
+            '[{"State":{"Status":"exited","ExitCode":0}}]',
+            '[{"State":{"Status":"exited","ExitCode":1}}]',
+            "trust directory is missing",
+        ]
+        with pytest.raises(SystemExit):
+            container.start()
+        assert "trust directory is missing" in container.app.last_error
+
+    @pytest.mark.parametrize("tty", [True, False])
+    def test_exec_and_shell(self, container, mocker, tty):
+        mocker.patch("sys.stdin.isatty", return_value=tty)
+        mocker.patch("sys.stdout.isatty", return_value=tty)
+        attach = mocker.patch.object(container.app.subprocess, "attach", return_value=CompletedProcess([], 23))
+        prefix = [
+            "podman",
+            "exec",
+            "-i",
+            *(["-t"] if tty else []),
+            "--user",
+            "dd",
+            "--workdir",
+            "/repos/datadog-agent",
+            container.container_name,
+        ]
+        args = ["printf", "%s", "it's $HOME", 'a "quoted" name', "; echo hello", ""]
+        container.run_command(args)
+        attach.assert_called_once_with([*prefix, *args])
+        with pytest.raises(SystemExit) as error:
+            container.launch_shell()
+        assert error.value.code == 23
+        attach.assert_called_with([*prefix, "bash", "-l"], check=False)
+
+    def test_transfer_paths_are_literal(self, container, mocker):
+        run = mocker.patch.object(container, "run_command")
+        paths = ["/path containing spaces", "/it's $HOME"]
+        container._container_cp(*paths)  # noqa: SLF001
+        container._container_mv(*paths)  # noqa: SLF001
+        assert run.call_args_list == [mocker.call(["cp", "-r", *paths]), mocker.call(["mv", *paths])]
+
+    def test_unsupported_operations(self, container, mocker):
+        container.config.clone = True
+        with pytest.raises(SystemExit):
+            container.start()
+        with pytest.raises(SystemExit):
+            container.code(editor=mocker.Mock())
+        container.docker.wait.assert_not_called()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Worktree Git directories are not mounted on Windows")
@@ -1313,7 +1555,7 @@ class TestStop:
             exit_code=1,
             output=helpers.dedent(
                 """
-                Cannot stop developer environment `linux-container` in state `nonexistent`, must be `started`
+                Cannot stop developer environment `linux-container` in state `nonexistent`, must be one of: started, starting
                 """
             ),
         )

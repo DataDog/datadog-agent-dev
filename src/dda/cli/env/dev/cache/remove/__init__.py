@@ -29,6 +29,7 @@ def cmd(app: Application, *, env_type: str, instance: str) -> None:
         app=app,
         name=env_type,
         instance=instance,
+        for_cache=True,
     )
     status = env.status()
     transition_states = {EnvironmentState.NONEXISTENT, EnvironmentState.STOPPED}
