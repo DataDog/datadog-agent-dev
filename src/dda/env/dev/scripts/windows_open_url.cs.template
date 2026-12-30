@@ -1,0 +1,174 @@
+// SPDX-FileCopyrightText: 2026-present Datadog, Inc. <dev@datadoghq.com>
+//
+// SPDX-License-Identifier: MIT
+//
+// Compiled inside Hyper-V guests as C:\ProgramData\dda\dda-open-url.exe and registered as the handler for
+// http/https links (and as $BROWSER). It forwards links to the browser proxy on the host.
+//
+// Settings are read from helper.conf, which sits next to the executable. Each line is one of:
+//   proxy=<proxy URL including its token>   may repeat, each is tried in order until one answers
+//   fallback=<path of the guest's own browser>
+//   host=<pattern>        exact host, `*.example.com` for any subdomain, or `*` for everything
+// When no host lines are present every link is forwarded. Otherwise only links whose host matches are
+// forwarded and the rest open in the fallback browser inside the guest.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Reflection;
+
+[assembly: AssemblyTitle("DDA Browser")]
+[assembly: AssemblyProduct("DDA Browser")]
+[assembly: AssemblyDescription("Opens links in the default browser of the Hyper-V host")]
+
+internal static class Program
+{
+    private static int Main(string[] args)
+    {
+        string dir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+        try
+        {
+            if (args.Length < 1)
+            {
+                return 1;
+            }
+
+            var proxies = new List<string>();
+            string fallback = null;
+            var hosts = new List<string>();
+            foreach (string line in File.ReadAllLines(Path.Combine(dir, "helper.conf")))
+            {
+                int split = line.IndexOf('=');
+                if (split <= 0)
+                {
+                    continue;
+                }
+
+                string key = line.Substring(0, split).Trim();
+                string value = line.Substring(split + 1).Trim();
+                if (key == "proxy")
+                {
+                    proxies.Add(value);
+                }
+                else if (key == "fallback")
+                {
+                    fallback = value;
+                }
+                else if (key == "host" && value.Length > 0)
+                {
+                    hosts.Add(value.ToLowerInvariant());
+                }
+            }
+
+            string url = args[0];
+            if (hosts.Count > 0 && !IsForwarded(url, hosts))
+            {
+                return OpenLocally(fallback, url);
+            }
+
+            return Forward(proxies, url);
+        }
+        catch (Exception e)
+        {
+            Log(dir, e.Message);
+            return 1;
+        }
+    }
+
+    private static int Forward(List<string> proxies, string url)
+    {
+        if (proxies.Count == 0)
+        {
+            throw new InvalidOperationException("No proxy address is configured");
+        }
+
+        // Find the first address that accepts connections, failing over quickly but giving the last one longer.
+        // The link is then sent to that address only. The host opens the link before it answers and may take a few
+        // seconds to do so, so a link that was sent is never tried on another address, which could open it twice.
+        Exception last = null;
+        string chosen = null;
+        for (int i = 0; i < proxies.Count && chosen == null; i++)
+        {
+            try
+            {
+                var uri = new Uri(proxies[i]);
+                using (var client = new TcpClient())
+                {
+                    IAsyncResult connecting = client.BeginConnect(uri.Host, uri.Port, null, null);
+                    if (!connecting.AsyncWaitHandle.WaitOne(i == proxies.Count - 1 ? 10000 : 3000))
+                    {
+                        throw new TimeoutException("Timed out connecting to " + uri.Host);
+                    }
+
+                    client.EndConnect(connecting);
+                }
+
+                chosen = proxies[i];
+            }
+            catch (Exception e)
+            {
+                last = e;
+            }
+        }
+
+        if (chosen == null)
+        {
+            throw last;
+        }
+
+        var request = (HttpWebRequest)WebRequest.Create(chosen + "&url=" + Uri.EscapeDataString(url));
+        request.Timeout = 30000;
+        request.Proxy = null;
+        using (request.GetResponse())
+        {
+        }
+
+        return 0;
+    }
+
+    private static bool IsForwarded(string url, List<string> patterns)
+    {
+        Uri uri;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out uri))
+        {
+            return false;
+        }
+
+        string host = uri.Host.ToLowerInvariant();
+        foreach (string pattern in patterns)
+        {
+            if (pattern == "*"
+                || host == pattern
+                || (pattern.StartsWith("*.") && host.EndsWith(pattern.Substring(1))))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static int OpenLocally(string fallback, string url)
+    {
+        if (string.IsNullOrEmpty(fallback) || !File.Exists(fallback))
+        {
+            throw new InvalidOperationException("No browser is available in the guest for " + url);
+        }
+
+        Process.Start(new ProcessStartInfo(fallback, "\"" + url.Replace("\"", "%22") + "\"") { UseShellExecute = false });
+        return 0;
+    }
+
+    private static void Log(string dir, string message)
+    {
+        try
+        {
+            File.AppendAllText(Path.Combine(dir, "open-url.log"), DateTime.Now + " " + message + Environment.NewLine);
+        }
+        catch (Exception)
+        {
+        }
+    }
+}

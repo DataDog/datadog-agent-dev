@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from dda.env.dev.interface import DeveloperEnvironmentInterface
+    from dda.env.dev.types.hyper_v import HyperV
     from dda.env.dev.types.linux_container import LinuxContainer
 
 
@@ -49,11 +50,18 @@ def __get_linux_container() -> type[LinuxContainer]:
     return LinuxContainer
 
 
+def __get_hyper_v() -> type[HyperV]:
+    from dda.env.dev.types.hyper_v import HyperV
+
+    return HyperV
+
+
 if sys.platform == "win32":
     __DEV_ENVS: dict[str, Callable[[], type[DeveloperEnvironmentInterface[Any]]]] = {
         "windows-container": __get_windows_container,
         "windows-cloud": __get_windows_cloud,
         "linux-container": __get_linux_container,
+        "hyper-v": __get_hyper_v,
     }
 elif sys.platform == "darwin":
     __DEV_ENVS: dict[str, Callable[[], type[DeveloperEnvironmentInterface[Any]]]] = {
