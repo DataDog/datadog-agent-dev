@@ -14,7 +14,7 @@ import msgspec
 import pytest
 
 from dda.config.constants import AppEnvVars
-from dda.env.dev.types.linux_container import LinuxContainer, get_worktree_git_dirs
+from dda.env.dev.types.linux_container import LinuxContainer, LinuxContainerConfig, get_worktree_git_dirs
 from dda.env.models import EnvironmentState, EnvironmentStatus
 from dda.utils.fs import Path, cp_r
 from dda.utils.git.constants import GitEnvVars
@@ -213,13 +213,12 @@ class TestStart:
                 "subprocess.run",
                 return_values={
                     # Start command checks the status
-                    1: CompletedProcess([], returncode=0, stdout="{}"),
-                    # Start method checks the status
-                    2: CompletedProcess([], returncode=0, stdout="{}"),
+                    1: CompletedProcess([], returncode=1, stdout="[]"),
+                    2: CompletedProcess([], returncode=0, stdout=""),
                     # Capture image pull
-                    # Capture container run
+                    # Capture container creation and startup
                     # Readiness check
-                    5: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
+                    6: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
                 },
             ) as calls,
         ):
@@ -230,7 +229,8 @@ class TestStart:
             output=helpers.dedent(
                 """
                 Pulling image: registry.datadoghq.com/agent-dev-env-linux
-                Creating and starting container: dda-linux-container-default
+                Creating container: dda-linux-container-default
+                Starting container: dda-linux-container-default
                 Waiting for container: dda-linux-container-default
                 """
             ),
@@ -252,10 +252,9 @@ class TestStart:
                 (
                     [
                         helpers.locate("docker"),
-                        "run",
+                        "create",
                         "--pull",
                         "never",
-                        "-d",
                         "--name",
                         "dda-linux-container-default",
                         "-p",
@@ -306,6 +305,10 @@ class TestStart:
                 ),
                 {"encoding": "utf-8", "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "env": mocker.ANY},
             ),
+            (
+                ([helpers.locate("docker"), "start", mocker.ANY],),
+                {"encoding": "utf-8", "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "env": mocker.ANY},
+            ),
         ]
 
     def test_clone(self, dda, helpers, mocker, temp_dir, host_user_args):
@@ -314,13 +317,12 @@ class TestStart:
             "subprocess.run",
             return_values={
                 # Start command checks the status
-                1: CompletedProcess([], returncode=0, stdout="{}"),
-                # Start method checks the status
-                2: CompletedProcess([], returncode=0, stdout="{}"),
+                1: CompletedProcess([], returncode=1, stdout="[]"),
+                2: CompletedProcess([], returncode=0, stdout=""),
                 # Capture image pull
-                # Capture container run
+                # Capture container creation and startup
                 # Readiness check
-                5: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
+                6: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
                 # Capture repo cloning
             },
         ) as calls:
@@ -331,7 +333,8 @@ class TestStart:
             output=helpers.dedent(
                 """
                 Pulling image: registry.datadoghq.com/agent-dev-env-linux
-                Creating and starting container: dda-linux-container-default
+                Creating container: dda-linux-container-default
+                Starting container: dda-linux-container-default
                 Waiting for container: dda-linux-container-default
                 Cloning repository: datadog-agent
                 """
@@ -354,10 +357,9 @@ class TestStart:
                 (
                     [
                         helpers.locate("docker"),
-                        "run",
+                        "create",
                         "--pull",
                         "never",
-                        "-d",
                         "--name",
                         "dda-linux-container-default",
                         "-p",
@@ -404,6 +406,10 @@ class TestStart:
                         "registry.datadoghq.com/agent-dev-env-linux",
                     ],
                 ),
+                {"encoding": "utf-8", "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "env": mocker.ANY},
+            ),
+            (
+                ([helpers.locate("docker"), "start", mocker.ANY],),
                 {"encoding": "utf-8", "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "env": mocker.ANY},
             ),
             (
@@ -437,12 +443,11 @@ class TestStart:
                 "subprocess.run",
                 return_values={
                     # Start command checks the status
-                    1: CompletedProcess([], returncode=0, stdout="{}"),
-                    # Start method checks the status
-                    2: CompletedProcess([], returncode=0, stdout="{}"),
-                    # Capture container run
+                    1: CompletedProcess([], returncode=1, stdout="[]"),
+                    2: CompletedProcess([], returncode=0, stdout=""),
+                    # Capture container creation and startup
                     # Readiness check
-                    4: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
+                    5: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
                 },
             ) as calls,
         ):
@@ -452,7 +457,8 @@ class TestStart:
             exit_code=0,
             output=helpers.dedent(
                 """
-                Creating and starting container: dda-linux-container-default
+                Creating container: dda-linux-container-default
+                Starting container: dda-linux-container-default
                 Waiting for container: dda-linux-container-default
                 """
             ),
@@ -470,10 +476,9 @@ class TestStart:
                 (
                     [
                         helpers.locate("docker"),
-                        "run",
+                        "create",
                         "--pull",
                         "never",
-                        "-d",
                         "--name",
                         "dda-linux-container-default",
                         "-p",
@@ -524,6 +529,10 @@ class TestStart:
                 ),
                 {"encoding": "utf-8", "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "env": mocker.ANY},
             ),
+            (
+                ([helpers.locate("docker"), "start", mocker.ANY],),
+                {"encoding": "utf-8", "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "env": mocker.ANY},
+            ),
         ]
 
     def test_multiple(self, dda, helpers, mocker, temp_dir, host_user_args):
@@ -541,13 +550,12 @@ class TestStart:
                 "subprocess.run",
                 return_values={
                     # Start command checks the status
-                    1: CompletedProcess([], returncode=0, stdout="{}"),
-                    # Start method checks the status
-                    2: CompletedProcess([], returncode=0, stdout="{}"),
+                    1: CompletedProcess([], returncode=1, stdout="[]"),
+                    2: CompletedProcess([], returncode=0, stdout=""),
                     # Capture image pull
-                    # Capture container run
+                    # Capture container creation and startup
                     # Readiness check
-                    5: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
+                    6: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
                 },
             ) as calls,
         ):
@@ -558,7 +566,8 @@ class TestStart:
             output=helpers.dedent(
                 """
                 Pulling image: registry.datadoghq.com/agent-dev-env-linux
-                Creating and starting container: dda-linux-container-default
+                Creating container: dda-linux-container-default
+                Starting container: dda-linux-container-default
                 Waiting for container: dda-linux-container-default
                 """
             ),
@@ -580,10 +589,9 @@ class TestStart:
                 (
                     [
                         helpers.locate("docker"),
-                        "run",
+                        "create",
                         "--pull",
                         "never",
-                        "-d",
                         "--name",
                         "dda-linux-container-default",
                         "-p",
@@ -636,6 +644,10 @@ class TestStart:
                 ),
                 {"encoding": "utf-8", "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "env": mocker.ANY},
             ),
+            (
+                ([helpers.locate("docker"), "start", mocker.ANY],),
+                {"encoding": "utf-8", "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "env": mocker.ANY},
+            ),
         ]
 
     def test_multiple_clones(self, dda, helpers, mocker, temp_dir, host_user_args):
@@ -644,13 +656,12 @@ class TestStart:
             "subprocess.run",
             return_values={
                 # Start command checks the status
-                1: CompletedProcess([], returncode=0, stdout="{}"),
-                # Start method checks the status
-                2: CompletedProcess([], returncode=0, stdout="{}"),
+                1: CompletedProcess([], returncode=1, stdout="[]"),
+                2: CompletedProcess([], returncode=0, stdout=""),
                 # Capture image pull
-                # Capture container run
+                # Capture container creation and startup
                 # Readiness check
-                5: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
+                6: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
                 # Capture repo cloning
             },
         ) as calls:
@@ -661,7 +672,8 @@ class TestStart:
             output=helpers.dedent(
                 """
                 Pulling image: registry.datadoghq.com/agent-dev-env-linux
-                Creating and starting container: dda-linux-container-default
+                Creating container: dda-linux-container-default
+                Starting container: dda-linux-container-default
                 Waiting for container: dda-linux-container-default
                 Cloning repository: datadog-agent@tag
                 Cloning repository: integrations-core
@@ -685,10 +697,9 @@ class TestStart:
                 (
                     [
                         helpers.locate("docker"),
-                        "run",
+                        "create",
                         "--pull",
                         "never",
-                        "-d",
                         "--name",
                         "dda-linux-container-default",
                         "-p",
@@ -735,6 +746,10 @@ class TestStart:
                         "registry.datadoghq.com/agent-dev-env-linux",
                     ],
                 ),
+                {"encoding": "utf-8", "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "env": mocker.ANY},
+            ),
+            (
+                ([helpers.locate("docker"), "start", mocker.ANY],),
                 {"encoding": "utf-8", "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "env": mocker.ANY},
             ),
             (
@@ -797,14 +812,13 @@ class TestStart:
                 "subprocess.run",
                 return_values={
                     # Start command checks the status
-                    1: CompletedProcess([], returncode=0, stdout="{}"),
-                    # Start method checks the status
-                    2: CompletedProcess([], returncode=0, stdout="{}"),
-                    # Capture container run
+                    1: CompletedProcess([], returncode=1, stdout="[]"),
+                    2: CompletedProcess([], returncode=0, stdout=""),
+                    # Capture container creation and startup
                     # Readiness check
-                    4: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
+                    5: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
                     # Repo cloning
-                    5: CompletedProcess([], returncode=0, stdout="{}"),
+                    6: CompletedProcess([], returncode=0, stdout="{}"),
                 },
             ) as calls,
         ):
@@ -814,7 +828,8 @@ class TestStart:
             exit_code=0,
             output=helpers.dedent(
                 """
-                Creating and starting container: dda-linux-container-default
+                Creating container: dda-linux-container-default
+                Starting container: dda-linux-container-default
                 Waiting for container: dda-linux-container-default
                 Cloning repository: datadog-agent
                 """
@@ -825,10 +840,9 @@ class TestStart:
                 (
                     [
                         helpers.locate("docker"),
-                        "run",
+                        "create",
                         "--pull",
                         "never",
-                        "-d",
                         "--name",
                         "dda-linux-container-default",
                         "-p",
@@ -878,6 +892,10 @@ class TestStart:
                 ),
                 {"encoding": "utf-8", "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "env": mocker.ANY},
             ),
+            (
+                ([helpers.locate("docker"), "start", mocker.ANY],),
+                {"encoding": "utf-8", "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "env": mocker.ANY},
+            ),
         ]
 
     @pytest.mark.parametrize(
@@ -920,14 +938,13 @@ class TestStart:
                 "subprocess.run",
                 return_values={
                     # Start command checks the status
-                    1: CompletedProcess([], returncode=0, stdout="{}"),
-                    # Start method checks the status
-                    2: CompletedProcess([], returncode=0, stdout="{}"),
-                    # Capture container run
+                    1: CompletedProcess([], returncode=1, stdout="[]"),
+                    2: CompletedProcess([], returncode=0, stdout=""),
+                    # Capture container creation and startup
                     # Readiness check
-                    4: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
+                    5: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
                     # Repo cloning
-                    5: CompletedProcess([], returncode=0, stdout="{}"),
+                    6: CompletedProcess([], returncode=0, stdout="{}"),
                 },
             ) as calls,
         ):
@@ -937,7 +954,8 @@ class TestStart:
             exit_code=0,
             output=helpers.dedent(
                 """
-                Creating and starting container: dda-linux-container-default
+                Creating container: dda-linux-container-default
+                Starting container: dda-linux-container-default
                 Waiting for container: dda-linux-container-default
                 Cloning repository: datadog-agent
                 """
@@ -949,10 +967,9 @@ class TestStart:
                 (
                     [
                         helpers.locate("docker"),
-                        "run",
+                        "create",
                         "--pull",
                         "never",
-                        "-d",
                         "--name",
                         "dda-linux-container-default",
                         "-p",
@@ -1002,6 +1019,10 @@ class TestStart:
                 ),
                 {"encoding": "utf-8", "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "env": mocker.ANY},
             ),
+            (
+                ([helpers.locate("docker"), "start", mocker.ANY],),
+                {"encoding": "utf-8", "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "env": mocker.ANY},
+            ),
         ]
 
     def test_no_secrets(self, dda, helpers, mocker, temp_dir):
@@ -1013,14 +1034,13 @@ class TestStart:
                 "subprocess.run",
                 return_values={
                     # Start command checks the status
-                    1: CompletedProcess([], returncode=0, stdout="{}"),
-                    # Start method checks the status
-                    2: CompletedProcess([], returncode=0, stdout="{}"),
-                    # Capture container run
+                    1: CompletedProcess([], returncode=1, stdout="[]"),
+                    2: CompletedProcess([], returncode=0, stdout=""),
+                    # Capture container creation and startup
                     # Readiness check
-                    4: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
+                    5: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
                     # Repo cloning
-                    5: CompletedProcess([], returncode=0, stdout="{}"),
+                    6: CompletedProcess([], returncode=0, stdout="{}"),
                 },
             ) as calls,
         ):
@@ -1030,18 +1050,19 @@ class TestStart:
             exit_code=0,
             output=helpers.dedent(
                 """
-                Creating and starting container: dda-linux-container-default
+                Creating container: dda-linux-container-default
+                Starting container: dda-linux-container-default
                 Waiting for container: dda-linux-container-default
                 Cloning repository: datadog-agent
                 """
             ),
         )
 
-        run_command = calls[0][0][0]
+        create_command = calls[0][0][0]
         # The ~/.aws mount is suppressed, but the non-secret AWS_* selectors are still forwarded.
-        assert all("/home/dd/.aws" not in arg for arg in run_command)
-        assert "AWS_PROFILE" in run_command
-        assert all("/.shared/shell/codex" not in arg for arg in run_command)
+        assert all("/home/dd/.aws" not in arg for arg in create_command)
+        assert "AWS_PROFILE" in create_command
+        assert all("/.shared/shell/codex" not in arg for arg in create_command)
 
     def test_codex_auth(self, dda, helpers, mocker, temp_dir):
         from dda.utils.container.model import Mount
@@ -1060,14 +1081,13 @@ class TestStart:
                 "subprocess.run",
                 return_values={
                     # Start command checks the status
-                    1: CompletedProcess([], returncode=0, stdout="{}"),
-                    # Start method checks the status
-                    2: CompletedProcess([], returncode=0, stdout="{}"),
-                    # Capture container run
+                    1: CompletedProcess([], returncode=1, stdout="[]"),
+                    2: CompletedProcess([], returncode=0, stdout=""),
+                    # Capture container creation and startup
                     # Readiness check
-                    4: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
+                    5: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
                     # Repo cloning
-                    5: CompletedProcess([], returncode=0, stdout="{}"),
+                    6: CompletedProcess([], returncode=0, stdout="{}"),
                 },
             ) as calls,
         ):
@@ -1075,9 +1095,9 @@ class TestStart:
 
         result.check_exit_code(0)
 
-        run_command = calls[0][0][0]
+        create_command = calls[0][0][0]
         mount = Mount(type="bind", source=str(codex_auth_file), path="/.shared/shell/codex/auth.json").as_csv()
-        assert run_command[run_command.index(mount) - 1] == "--mount"
+        assert create_command[create_command.index(mount) - 1] == "--mount"
 
     @pytest.mark.skipif(sys.platform == "win32", reason="Worktree Git directories are not mounted on Windows")
     def test_worktree(self, dda, helpers, mocker, temp_dir):
@@ -1098,12 +1118,11 @@ class TestStart:
                 "subprocess.run",
                 return_values={
                     # Start command checks the status
-                    1: CompletedProcess([], returncode=0, stdout="{}"),
-                    # Start method checks the status
-                    2: CompletedProcess([], returncode=0, stdout="{}"),
-                    # Capture container run
+                    1: CompletedProcess([], returncode=1, stdout="[]"),
+                    2: CompletedProcess([], returncode=0, stdout=""),
+                    # Capture container creation and startup
                     # Readiness check
-                    4: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
+                    5: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
                 },
             ) as calls,
         ):
@@ -1111,9 +1130,9 @@ class TestStart:
 
         result.check_exit_code(0)
 
-        run_command = calls[0][0][0]
-        repo_mount_index = run_command.index(f"{repo_dir}:/repos/datadog-agent")
-        assert run_command[repo_mount_index + 1 : repo_mount_index + 3] == [
+        create_command = calls[0][0][0]
+        repo_mount_index = create_command.index(f"{repo_dir}:/repos/datadog-agent")
+        assert create_command[repo_mount_index + 1 : repo_mount_index + 3] == [
             "-v",
             f"{main_git_dir.resolve()}:{main_git_dir.resolve().as_posix()}",
         ]
@@ -1138,12 +1157,11 @@ class TestStart:
                 "subprocess.run",
                 return_values={
                     # Start command checks the status
-                    1: CompletedProcess([], returncode=0, stdout="{}"),
-                    # Start method checks the status
-                    2: CompletedProcess([], returncode=0, stdout="{}"),
-                    # Capture container run
+                    1: CompletedProcess([], returncode=1, stdout="[]"),
+                    2: CompletedProcess([], returncode=0, stdout=""),
+                    # Capture container creation and startup
                     # Readiness check
-                    4: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
+                    5: CompletedProcess([], returncode=0, stdout="Server listening on :: port 22"),
                 },
             ) as calls,
         ):
@@ -1151,10 +1169,86 @@ class TestStart:
 
         result.check_exit_code(0)
 
-        run_command = calls[0][0][0]
+        create_command = calls[0][0][0]
         git_dir_mount = f"{main_git_dir.resolve()}:{main_git_dir.resolve().as_posix()}"
-        assert run_command.count(git_dir_mount) == 1
-        assert run_command[run_command.index(git_dir_mount) - 1] == "-v"
+        assert create_command.count(git_dir_mount) == 1
+        assert create_command[create_command.index(git_dir_mount) - 1] == "-v"
+
+
+class TestRestart:
+    @pytest.fixture
+    def container(self, app, mocker):
+        config = LinuxContainerConfig(cli="podman", shell="bash")
+        env = LinuxContainer(app=app, name="linux-container", instance="default", config=config)
+        env.docker = mocker.Mock(path="podman")
+        return env
+
+    def test_unreachable_saved_engine_preserves_settings(self, container, dda, mocker):
+        container.save_config()
+        original = container.config_file.read_bytes()
+        capture = mocker.patch("dda.tools.docker.Docker.capture", autospec=True, side_effect=["[]", SystemExit(1)])
+        wait = mocker.patch("dda.tools.docker.Docker.wait")
+        dda("env", "dev", "start", "--cli", "docker").check_exit_code(1)
+        assert [call.args[0].path for call in capture.call_args_list] == ["podman", "podman"]
+        assert capture.call_args.args[1][0] == "ps"
+        assert capture.call_args.kwargs.get("check", True)
+        wait.assert_not_called()
+        assert container.config_file.read_bytes() == original
+
+    def test_inspection_failure_for_listed_container(self, container):
+        container.docker.capture.side_effect = ["[]", container.container_name]
+        with pytest.raises(SystemExit):
+            container.status()
+        assert "Cannot inspect existing container" in container.app.last_error
+
+    def test_failed_first_start_retries_ssh_setup_on_saved_engine(self, container, dda, mocker):
+        container.save_config()
+        capture = mocker.patch(
+            "dda.tools.docker.Docker.capture",
+            autospec=True,
+            side_effect=[
+                "[]",
+                "",
+                "[]",
+                "",
+                "new-id",
+                '[{"State":{"Status":"created"}}]',
+                "Server listening on :: port 22",
+            ],
+        )
+        wait = mocker.patch("dda.tools.docker.Docker.wait", side_effect=[SystemExit(1), 0])
+        ssh = mocker.patch.object(LinuxContainer, "ensure_ssh_config")
+        clone = mocker.patch.object(LinuxContainer, "construct_command", return_value=["ssh", "clone"])
+        mocker.patch("dda.utils.process.SubprocessRunner.wait")
+        dda("env", "dev", "start", "--cli", "docker", "--no-pull", "--clone").check_exit_code(1)
+        assert wait.call_args.args[0] == ["start", "new-id"]
+        assert json.loads(container.config_file.read_bytes())["cli"] == "docker"
+        ssh.assert_not_called()
+        dda("env", "dev", "start").check_exit_code(0)
+        assert capture.call_args_list[-2].args[0].path == "docker"
+        assert wait.call_args.args[0] == ["start", container.container_name]
+        ssh.assert_called_once()
+        clone.assert_called_once_with(["git", "dd-clone", "datadog-agent"])
+
+    def test_stopped_container_without_settings_is_not_reconfigured(self, dda, mocker):
+        mocker.patch("dda.tools.docker.Docker.capture", return_value='[{"State":{"Status":"exited","ExitCode":0}}]')
+        wait = mocker.patch("dda.tools.docker.Docker.wait")
+        result = dda("env", "dev", "start", "--image", "new")
+        result.check_exit_code(1)
+        assert "without its saved configuration" in result.output
+        wait.assert_not_called()
+
+    def test_old_ssh_config_keeps_ssh(self, container, dda, config_file, mocker):
+        container.save_config()
+        container.config_file.write_text('{"cli":"docker","image":"original"}', encoding="utf-8")
+        config_file.data["envs"] = {"linux-container": {"image": "other"}}
+        config_file.save()
+        mocker.patch("dda.tools.docker.Docker.capture", return_value='[{"State":{"Status":"exited","ExitCode":0}}]')
+        mocker.patch("dda.tools.docker.Docker.wait")
+        proxy = mocker.patch.object(LinuxContainer, "ensure_browser_proxy_started")
+        dda("env", "dev", "start").check_exit_code(0)
+        proxy.assert_called_once()
+        assert json.loads(container.config_file.read_text()) == {"cli": "docker", "image": "original"}
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Worktree Git directories are not mounted on Windows")

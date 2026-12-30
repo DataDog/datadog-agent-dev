@@ -78,7 +78,10 @@ class DeveloperEnvironmentInterface(ABC, Generic[ConfigT]):
     @abstractmethod
     def start(self) -> None:
         """
-        This method starts the developer environment. If this method returns early, the environment's
+        This method starts the developer environment. When creating an environment, call
+        [save_config][dda.env.dev.interface.DeveloperEnvironmentInterface.save_config] after creation
+        and before waiting for readiness so other commands can manage a partial start.
+        If this method returns early, the environment's
         [status][dda.env.dev.interface.DeveloperEnvironmentInterface.status] should contain
         information about the startup progress.
 
@@ -319,7 +322,7 @@ class DeveloperEnvironmentInterface(ABC, Generic[ConfigT]):
 
     def save_config(self) -> None:
         self.config_file.parent.ensure_dir()
-        self.config_file.write_bytes(msgspec.json.encode(self.config))
+        self.config_file.write_atomic(msgspec.json.encode(self.config), "wb")
 
     def remove_config(self) -> None:
         if self.config_file.is_file():

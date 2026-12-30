@@ -52,35 +52,36 @@ def cmd(ctx: click.Context, *, env_type: str, instance: str) -> None:
         if dynamic_context.get_parameter_source(param).name != "DEFAULT"
     }
     env_class = get_dev_env(env_type)
-    user_config = dict(app.config.envs.get(env_type, {}))
-    rejected = sorted({key.replace("-", "_") for key in user_config} & env_class.unsupported_options())
-    if rejected:
-        app.abort(
-            f"The `{env_type}` developer environment does not support these options, remove them from "
-            f"`[envs.{env_type}]` in your configuration: {', '.join(rejected)}"
-        )
+    # Inspect the saved engine first. Its container may have been removed outside DDA.
+    env = env_class(app=app, name=env_type, instance=instance)
+    status = env.status() if env.config_file.is_file() else None
+    if status is None or status.state == EnvironmentState.NONEXISTENT:
+        user_config = dict(app.config.envs.get(env_type, {}))
+        rejected = sorted({key.replace("-", "_") for key in user_config} & env_class.unsupported_options())
+        if rejected:
+            app.abort(
+                f"The `{env_type}` developer environment does not support these options, remove them from "
+                f"`[envs.{env_type}]` in your configuration: {', '.join(rejected)}"
+            )
 
-    user_config.update(dynamic_options)
-    if "clone" not in user_config and app.config.env.dev.clone_repos:
-        user_config["clone"] = True
-    if "shell" not in user_config and app.config.env.dev.universal_shell:
-        user_config["shell"] = "nu"
+        user_config.update(dynamic_options)
+        if "clone" not in user_config and app.config.env.dev.clone_repos:
+            user_config["clone"] = True
+        if "shell" not in user_config and app.config.env.dev.universal_shell:
+            user_config["shell"] = "nu"
 
-    config = msgspec.convert(user_config, env_class.config_class())
-    env = env_class(
-        app=app,
-        name=env_type,
-        instance=instance,
-        config=config,
-    )
-    if dynamic_options and env.config_file.is_file():
+        config = msgspec.convert(user_config, env_class.config_class())
+        env = env_class(app=app, name=env_type, instance=instance, config=config)
+        status = env.status()
+        if status.state == EnvironmentState.STOPPED:
+            app.abort("Cannot restart a stopped environment without its saved configuration. Remove it first.")
+    elif dynamic_options:
         options = ", ".join(sorted(dynamic_options))
         app.abort(
-            f"Ignoring the following options as environments cannot be reconfigured from a stopped state: {options}\n"
-            f"To change the configuration, you must remove the environment after stopping it."
+            f"Cannot reconfigure an existing environment with the following options: {options}\n"
+            "To change the configuration, you must remove the environment after stopping it."
         )
 
-    status = env.status()
     transition_states = {EnvironmentState.NONEXISTENT, EnvironmentState.STOPPED}
     if status.state not in transition_states:
         show_status_problem(app, status)
@@ -90,4 +91,3 @@ def cmd(ctx: click.Context, *, env_type: str, instance: str) -> None:
         )
 
     env.start()
-    env.save_config()

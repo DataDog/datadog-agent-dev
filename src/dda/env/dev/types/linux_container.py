@@ -176,7 +176,8 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
 
-        self.__latest_status: EnvironmentStatus | None = None
+        # The engine distinguishes a never-started container from a stopped one.
+        self.__container_state: str | None = None
 
     @classmethod
     def config_class(cls) -> type[LinuxContainerConfig]:
@@ -192,15 +193,14 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
 
     def start(self) -> None:
         from dda.env.models import EnvironmentState
+        from dda.utils.retry import wait_for
 
-        status = self.__latest_status if self.__latest_status is not None else self.status()
-        if status.state == EnvironmentState.STOPPED:
-            self.docker.wait(["start", self.container_name], message=f"Starting container: {self.container_name}")
-            self.ensure_browser_proxy_started()
-        else:
+        if self.__container_state is None:
+            self.status()
+        container = self.container_name
+        if self.__container_state == EnvironmentState.NONEXISTENT:
             from dda.config.constants import AppEnvVars
             from dda.utils.process import EnvVars
-            from dda.utils.retry import wait_for
 
             if not self.config.no_pull:
                 pull_command = ["pull", self.config.image]
@@ -211,10 +211,9 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
             self.shared_dir.ensure_dir()
             self._write_xdg_open_script()
             command = [
-                "run",
+                "create",
                 "--pull",
                 "never",
-                "-d",
                 "--name",
                 self.container_name,
                 "-p",
@@ -328,29 +327,37 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
             if self.app.config.tools.git.author.email:
                 env[GitEnvVars.AUTHOR_EMAIL] = self.app.config.tools.git.author.email
 
-            self.docker.wait(
-                command,
-                message=f"Creating and starting container: {self.container_name}",
-                env=env,
-            )
+            with self.app.status(f"Creating container: {self.container_name}"):
+                container = self.docker.capture(command, env=env).strip()
+            try:
+                self.save_config()
+            except (OSError, KeyboardInterrupt):
+                # Only roll back the container we created, even if its name has been reused.
+                self.docker.wait(["rm", container], message=f"Removing unconfigured container: {self.container_name}")
+                raise
 
-            with self.app.status(f"Waiting for container: {self.container_name}"):
-                wait_for(self.check_readiness, timeout=30, interval=0.3)
-
+        self.docker.wait(["start", container], message=f"Starting container: {self.container_name}")
+        if self.__container_state in {"exited", "paused"}:
             self.ensure_browser_proxy_started()
-            self.ensure_ssh_config()
+            return
 
-            if self.config.clone:
-                for repo_spec in self.config.repos:
-                    repo, _, ref = repo_spec.partition("@")
-                    if ref:
-                        clone_command = ["git", "dd-clone", repo, ref]
-                        wait_message = f"Cloning repository: {repo}@{ref}"
-                    else:
-                        clone_command = ["git", "dd-clone", repo]
-                        wait_message = f"Cloning repository: {repo}"
+        with self.app.status(f"Waiting for container: {self.container_name}"):
+            wait_for(self.check_readiness, timeout=30, interval=0.3)
 
-                    self.app.subprocess.wait(self.construct_command(clone_command), message=wait_message)
+        self.ensure_browser_proxy_started()
+        self.ensure_ssh_config()
+
+        if self.config.clone:
+            for repo_spec in self.config.repos:
+                repo, _, ref = repo_spec.partition("@")
+                if ref:
+                    clone_command = ["git", "dd-clone", repo, ref]
+                    wait_message = f"Cloning repository: {repo}@{ref}"
+                else:
+                    clone_command = ["git", "dd-clone", repo]
+                    wait_message = f"Cloning repository: {repo}"
+
+                self.app.subprocess.wait(self.construct_command(clone_command), message=wait_message)
 
     def stop(self) -> None:
         self.docker.wait(
@@ -366,9 +373,21 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
 
         from dda.env.models import EnvironmentState, EnvironmentStatus
 
-        output = self.docker.capture(["inspect", self.container_name], check=False)
+        output = self.docker.capture(["container", "inspect", self.container_name], check=False)
         items = json.loads(output)
         if not items:
+            # Docker also prints [] for an unreachable daemon. Confirm absence before switching engines.
+            names = self.docker.capture([
+                "ps",
+                "--all",
+                "--filter",
+                f"name={self.container_name}",
+                "--format",
+                "{{.Names}}",
+            ])
+            if self.container_name in names.splitlines():
+                self.app.abort(f"Cannot inspect existing container: {self.container_name}")
+            self.__container_state = EnvironmentState.NONEXISTENT
             return EnvironmentStatus(state=EnvironmentState.NONEXISTENT)
 
         inspection = items[0]
@@ -377,6 +396,7 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
         # https://docs.podman.io/en/latest/_static/api.html?version=v5.0#tag/containers-(compat)/operation/ContainerList
         state_data = inspection["State"]
         status = state_data["Status"].lower()
+        self.__container_state = status
         if status == "running":
             state = EnvironmentState.STARTED
         elif status in {"created", "paused"}:
@@ -390,9 +410,7 @@ class LinuxContainer(DeveloperEnvironmentInterface[LinuxContainerConfig]):
         else:
             state = EnvironmentState.UNKNOWN
 
-        status = EnvironmentStatus(state=state)
-        self.__latest_status = status
-        return status
+        return EnvironmentStatus(state=state)
 
     def launch_shell(self, *, repo: str | None = None) -> NoReturn:
         self.ensure_ssh_config()

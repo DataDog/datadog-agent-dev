@@ -67,8 +67,6 @@ class TestStart:
         mocker.patch.object(
             LinuxContainer, "status", return_value=EnvironmentStatus(state=EnvironmentState.NONEXISTENT)
         )
-        mocker.patch.object(LinuxContainer, "save_config")
-
         result = dda("env", "dev", "start", "-t", "linux-container")
 
         result.check_exit_code(0)
